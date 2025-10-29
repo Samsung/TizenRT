@@ -21,6 +21,7 @@
  ****************************************************************************/
 
 #include <tinyara/config.h>
+#ifdef CONFIG_LCD_SPLASH_IMAGE
 #include <debug.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -58,6 +59,7 @@ static int count_set_bits(uint32_t mask)
 	return count;
 }
 
+#ifdef CONFIG_LCD_SPLASH_IMAGE_BMP_16BIT
 static uint32_t scale_channel(uint16_t pixel, uint32_t mask, int target_bits)
 {
 	int source_bits;
@@ -205,3 +207,6 @@ errout:
 	close(bmp_fd);
 	return ERROR;
 }
+#endif /* CONFIG_LCD_SPLASH_IMAGE_BMP_16BIT */
+
+#endif /* CONFIG_LCD_SPLASH_IMAGE */
