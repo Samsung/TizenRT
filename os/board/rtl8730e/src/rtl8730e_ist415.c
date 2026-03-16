@@ -87,6 +87,7 @@ struct ist415_config_s g_rtl8730e_ist415_0 = {
 
 static void rtl8730e_ist415_irq_handler(uint32_t id, gpio_irq_event event)
 {
+	(void)event;
 	/* we are using level based interrupt trigger here,
 	 * so, we have to disable this particular gpio interrupt
 	 * until we finish this particular interrupt related work
