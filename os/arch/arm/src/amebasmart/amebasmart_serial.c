@@ -237,7 +237,7 @@ struct rtl8730e_up_dev_s {
 	uint8_t tx_level;
 };
 #ifdef CONFIG_SMP
-volatile spinlock_t g_loguart_ier_lock = SP_UNLOCKED;
+spinlock_t g_loguart_ier_lock = SP_UNLOCKED;
 #endif
 /****************************************************************************
  * Private Function Prototypes
