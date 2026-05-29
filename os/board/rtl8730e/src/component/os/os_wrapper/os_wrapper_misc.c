@@ -3,7 +3,7 @@
  * Copyright(c) 2007 - 2012 Realtek Corporation. All rights reserved.
  *
  ******************************************************************************/
-#include <osdep_service.h>
+#include <os_wrapper.h>
 #include <stdio.h>
 
 /* Refer to ecos bsd tcpip codes */
@@ -43,18 +43,6 @@ int rtw_get_random_bytes_f_rng(void *p_rng, unsigned char *output, size_t output
 u32 rtw_getFreeHeapSize(void)
 {
 	return 0;
-}
-
-void rtw_acquire_wakelock(void)
-{
-}
-
-void rtw_release_wakelock(void)
-{
-}
-
-void rtw_wakelock_timeout(u32 timeoutms)
-{
 }
 
 int rtw_in_interrupt(void)
@@ -100,32 +88,11 @@ u32 rtw_atoi(u8 *s)
 	return (num);
 }
 
-int rtw_printf(const char *format,...)
-{
-	int ret = 0;
-#ifdef CONFIG_DEBUG_LWNL80211_VENDOR_DRV_INFO
-	va_list ap;
-	va_start(ap, format);
-	ret = vsyslog(LOG_INFO, format, ap);
-	va_end(ap);
-#endif
-	return ret;
-}
-
-int rtw_printf_info(const char *format,...)
-{
-	va_list ap;
-	int ret = 0;
-	va_start(ap, format);
-	ret = vsyslog(LOG_INFO, format, ap);
-	va_end(ap);
-	return ret;
-}
-
 /* CA32 has 96 Shared Peripheral Interrupts */
 static IRQ_FUN TizenUserIrqFunTable[96];
 static int wrapper_IrqFun(int irq, FAR void *context, FAR void *arg)
 {
+	(void)context;
 	if (irq < AMEBASMART_IRQ_FIRST) {
 		DBG_INFO("INT %d should not come here\n", irq);
 		return OK;
