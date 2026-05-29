@@ -305,7 +305,8 @@ endif
 ifeq ($(CONFIG_AMEBASMART_WIFI),y)
 ifeq ($(CONFIG_ARCH_FPU),y)
 EXTRA_LIBS += $(TOPDIR)/board/rtl8730e/src/libs/lib_wpa_lite.a
-EXTRA_LIBS += $(TOPDIR)/board/rtl8730e/src/libs/lib_wifi_common.a
+EXTRA_LIBS += $(TOPDIR)/board/rtl8730e/src/libs/lib_wifi_com_sec.a
+EXTRA_LIBS += $(TOPDIR)/board/rtl8730e/src/libs/lib_wifi_whc_ap.a
 else
 #EXTRA_LIBS += $(TOPDIR)/board/
 endif
