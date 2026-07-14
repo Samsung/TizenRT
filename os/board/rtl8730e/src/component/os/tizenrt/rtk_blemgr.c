@@ -1,6 +1,6 @@
 /******************************************************************
  *
- * Copyright 2022 Samsung Electronics All Rights Reserved.
+ * Copyright 2026 Samsung Electronics All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -230,10 +230,10 @@ struct trble_ops g_trble_drv_ops = {
 trble_result_e trble_netmgr_init(struct bledev *dev, trble_client_init_config *client, trble_server_init_config *server)
 {
 	trble_result_e ret = TRBLE_INVALID_ARGS;
-	 if (!wifi_is_running(0)) {
-	 	TRBLE_TEST_ERR("[TRBLE] WiFi is off. Please turn on WiFi first.\n");
-	 	return TRBLE_FAIL;
-	 }
+	if (!wifi_is_running(0)) {
+		TRBLE_TEST_ERR("[TRBLE] WiFi is off. Please turn on WiFi first.\n");
+		return TRBLE_FAIL;
+	}
 #ifdef CONFIG_AMEBASMART_BLE_SCATTERNET
 	if (client != NULL && server != NULL) {
 		ret = rtw_ble_combo_init(client, server);
@@ -277,9 +277,8 @@ trble_result_e trble_netmgr_deinit(struct bledev *dev)
 
 trble_result_e trble_netmgr_get_mac_addr(struct bledev *dev, uint8_t mac[TRBLE_BD_ADDR_MAX_LEN])
 {
-	if (_check_mac_empty(dev->hwaddr)){
-		if (!hci_platform_get_ble_mac_address(mac))
-		{
+	if (_check_mac_empty(dev->hwaddr)) {
+		if (!rtk_bt_le_gap_get_bd_addr(mac)) {
 			return TRBLE_FAIL;
 		}
 	} else {
@@ -290,6 +289,7 @@ trble_result_e trble_netmgr_get_mac_addr(struct bledev *dev, uint8_t mac[TRBLE_B
 
 trble_result_e trble_netmgr_get_bonded_device(struct bledev *dev, trble_bonded_device_list_s *device_list, uint16_t *device_count)
 {
+	(void)dev;
 	int i;
 	trble_result_e ret = rtw_ble_server_get_bonded_device(device_list, device_count);
 	
@@ -304,6 +304,7 @@ trble_result_e trble_netmgr_get_bonded_device(struct bledev *dev, trble_bonded_d
 
 trble_result_e trble_netmgr_set_sec_param(struct bledev *dev, trble_sec_param *sec_param)
 {
+	(void)dev;
 	trble_sec_param sec_param_input;
 	sec_param_input.io_cap = sec_param->io_cap;
 	sec_param_input.oob_data_flag = sec_param->oob_data_flag;
@@ -318,11 +319,13 @@ trble_result_e trble_netmgr_set_sec_param(struct bledev *dev, trble_sec_param *s
 
 trble_result_e trble_netmgr_passkey_confirm(struct bledev *dev, uint8_t *conn_handle, uint8_t *confirm)
 { 
+	(void)dev;
 	return rtw_ble_pairing_passkey_confirm(conn_handle, confirm);
 } 
 
 trble_result_e trble_netmgr_delete_bond(struct bledev *dev, trble_addr *addr)
 {
+	(void)dev;
 	trble_addr t_addr[1] = { 0, };
 	t_addr->type = addr->type;
 	_reverse_mac(addr->mac, t_addr->mac);
@@ -331,33 +334,32 @@ trble_result_e trble_netmgr_delete_bond(struct bledev *dev, trble_addr *addr)
 
 trble_result_e trble_netmgr_delete_bond_all(struct bledev *dev)
 {
+	(void)dev;
 	return rtw_ble_client_delete_bond_all();
 }
 
 trble_result_e trble_netmgr_conn_is_active(struct bledev *dev, trble_conn_handle con_handle, bool *is_active)
 {
+	(void)dev;
 	*is_active = rtw_ble_server_conn_is_active(con_handle);
 	return TRBLE_SUCCESS;
 }
 
 trble_result_e trble_netmgr_conn_is_any_active(struct bledev *dev, bool *is_active)
 {
+	(void)dev;
 	*is_active = rtw_ble_server_conn_is_any_active();
 	return TRBLE_SUCCESS;
 }
 
 trble_result_e trble_netmgr_conn_param_update(struct bledev *dev, trble_conn_handle *conn_handle, trble_conn_param *conn_param)
 {
-	if (conn_param->role == TRBLE_SLAVE_CONN_PARAM_UPDATE)
-	{
+	(void)dev;
+	if (conn_param->role == TRBLE_SLAVE_CONN_PARAM_UPDATE) {
 		return rtw_ble_server_conn_param_update(conn_handle, conn_param);
-	}
-	else if (conn_param->role == TRBLE_MASTER_CONN_PARAM_UPDATE)
-	{
+	} else if (conn_param->role == TRBLE_MASTER_CONN_PARAM_UPDATE) {
 		return rtw_ble_client_conn_param_update(conn_handle, conn_param);
-	}
-	else
-	{
+	} else {
 		return TRBLE_FAIL;
 	}
 	return TRBLE_SUCCESS;
@@ -365,12 +367,12 @@ trble_result_e trble_netmgr_conn_param_update(struct bledev *dev, trble_conn_han
 
 trble_result_e trble_netmgr_ioctl(struct bledev *dev, trble_msg_s *msg)
 {
+	(void)dev;
 	trble_result_e ret = TRBLE_UNSUPPORTED;
-	
+
 	if (msg->cmd == TRBLE_MSG_GET_VERSION) {
-		// uint8_t *version = (uint8_t *)msg->data;
-		// temporary remove
-		// ret = rtw_ble_get_version(version);
+		uint8_t *version = (uint8_t *)msg->data;
+		ret = rtw_ble_server_get_version(version);
 	}
 	return ret;
 }
@@ -378,21 +380,25 @@ trble_result_e trble_netmgr_ioctl(struct bledev *dev, trble_msg_s *msg)
 /*** Scanner(Observer) ***/
 trble_result_e trble_netmgr_set_scan(struct bledev *dev, uint16_t scan_interval, uint16_t scan_window, trble_scan_type scan_type)
 {
+	(void)dev;
 	return rtw_ble_client_set_scan(scan_interval, scan_window, scan_type);
 }
 
 trble_result_e trble_netmgr_start_scan(struct bledev *dev, trble_scan_filter *filter)
 {
+	(void)dev;
 	return rtw_ble_client_start_scan_with_filter(filter, filter->whitelist_enable);
 }
 
 trble_result_e trble_netmgr_stop_scan(struct bledev *dev)
 {
+	(void)dev;
 	return rtw_ble_client_stop_scan();
 }
 
 trble_result_e trble_netmgr_scan_whitelist_add(struct bledev *dev, trble_addr *addr)
 {
+	(void)dev;
 	trble_addr t_addr[1] = { 0, };
 	t_addr->type = addr->type;
 	_reverse_mac(addr->mac, t_addr->mac);
@@ -401,6 +407,7 @@ trble_result_e trble_netmgr_scan_whitelist_add(struct bledev *dev, trble_addr *a
 
 trble_result_e trble_netmgr_scan_whitelist_delete(struct bledev *dev, trble_addr *addr)
 {
+	(void)dev;
 	trble_addr t_addr[1] = { 0, };
 	t_addr->type = addr->type;
 	_reverse_mac(addr->mac, t_addr->mac);
@@ -409,12 +416,14 @@ trble_result_e trble_netmgr_scan_whitelist_delete(struct bledev *dev, trble_addr
 
 trble_result_e trble_netmgr_scan_whitelist_clear_all(struct bledev *dev)
 {
+	(void)dev;
 	return rtw_ble_client_scan_whitelist_clear_all();
 }
 
 /*** Central(Client) ***/
 trble_result_e trble_netmgr_client_connect(struct bledev *dev, trble_conn_info *conn_info)
 {
+	(void)dev;
 	trble_conn_info conn_info_copy[1] = { 0, };
 	memcpy(conn_info_copy, conn_info, sizeof(trble_conn_info));
 	_reverse_mac(conn_info_copy->addr.mac, NULL);
@@ -423,67 +432,80 @@ trble_result_e trble_netmgr_client_connect(struct bledev *dev, trble_conn_info *
 
 trble_result_e trble_netmgr_client_bond(struct bledev *dev, trble_conn_handle con_handle)
 {
+	(void)dev;
 	return rtw_ble_client_bond(con_handle);
 }
 
 trble_result_e trble_netmgr_client_disconnect(struct bledev *dev, trble_conn_handle con_handle)
 {
+	(void)dev;
 	return rtw_ble_client_disconnect(con_handle);
 }
 
 trble_result_e trble_netmgr_client_disconnect_all(struct bledev *dev)
 {
+	(void)dev;
 	return rtw_ble_client_disconnect_all();
 }
 
 trble_result_e trble_netmgr_connected_device_list(struct bledev *dev, trble_connected_list *out_connected_list)
 {
+	(void)dev;
 	return rtw_ble_client_read_connected_device_list(out_connected_list);
 }
 
 trble_result_e trble_netmgr_connected_info(struct bledev *dev, trble_conn_handle conn_handle, trble_device_connected *out_connected_device)
 {
+	(void)dev;
 	return rtw_ble_client_read_connected_info(conn_handle, out_connected_device);
 }
 
 trble_result_e trble_netmgr_operation_enable_notification(struct bledev *dev, trble_operation_handle *handle)
 {
+	(void)dev;
 	return rtw_ble_client_operation_enable_notification(handle);
 }
 
 trble_result_e trble_netmgr_operation_enable_indication(struct bledev *dev, trble_operation_handle *handle)
 {
+	(void)dev;
 	return rtw_ble_client_operation_enable_indication(handle);
 }
 
 trble_result_e trble_netmgr_operation_enable_notification_and_indication(struct bledev *dev, trble_operation_handle *handle)
 {
+	(void)dev;
 	return rtw_ble_client_operation_enable_notification_and_indication(handle);
 }
 
 trble_result_e trble_netmgr_operation_read(struct bledev *dev, trble_operation_handle *handle, trble_data *out_data)
 {
+	(void)dev;
 	return rtw_ble_client_operation_read(handle, out_data);
 }
 
 trble_result_e trble_netmgr_operation_write(struct bledev *dev, trble_operation_handle *handle, trble_data *in_data)
 {
+	(void)dev;
 	return rtw_ble_client_operation_write(handle, in_data);
 }
 
 trble_result_e trble_netmgr_operation_write_no_response(struct bledev *dev, trble_operation_handle *handle, trble_data *in_data)
 {
+	(void)dev;
 	return rtw_ble_client_operation_write_no_response(handle, in_data);
 }
 
 trble_result_e trble_netmgr_write_read_queue_count(struct bledev *dev, trble_conn_handle *handle, uint8_t *count)
 {
+	(void)dev;
 	return rtw_ble_client_write_read_queue_cnt(handle, count);
 }
 
 /*** Peripheral(Server) ***/
 trble_result_e trble_netmgr_set_server_config(struct bledev *dev, trble_server_init_config *server)
 {
+	(void)dev;
 	trble_result_e ret = TRBLE_FAIL;
 #ifdef CONFIG_AMEBASMART_BLE_SCATTERNET
 	if (server != NULL) {
@@ -495,27 +517,32 @@ trble_result_e trble_netmgr_set_server_config(struct bledev *dev, trble_server_i
 
 trble_result_e trble_netmgr_get_profile_count(struct bledev *dev, uint16_t *count)
 {
+	(void)dev;
 	*count = rtw_ble_server_get_profile_count();
 	return TRBLE_SUCCESS;
 }
 
 trble_result_e trble_netmgr_charact_notify(struct bledev *dev, trble_attr_handle attr_handle, trble_conn_handle con_handle, trble_data *data)
 {
+	(void)dev;
 	return rtw_ble_server_charact_notify(attr_handle, con_handle, data->data, data->length);
 }
 
 trble_result_e trble_netmgr_charact_indicate(struct bledev *dev, trble_attr_handle attr_handle, trble_conn_handle con_handle, trble_data *data)
 {
+	(void)dev;
 	return rtw_ble_server_charact_indicate(attr_handle, con_handle, data->data, data->length);
 }
 
 trble_result_e trble_netmgr_indicate_queue_count(struct bledev *dev, trble_conn_handle *con_handle, uint8_t *count)
 {
+	(void)dev;
 	return rtw_ble_server_indicate_queue_cnt(con_handle, count);
 }
 
 trble_result_e trble_netmgr_attr_set_data(struct bledev *dev, trble_attr_handle attr_handle, trble_data *data)
 {
+	(void)dev;
 	trble_result_e ret = rtw_ble_server_att_set_data_ptr(attr_handle, data->data);
 	if (ret != TRBLE_SUCCESS) {
 		return ret;
@@ -526,9 +553,10 @@ trble_result_e trble_netmgr_attr_set_data(struct bledev *dev, trble_attr_handle 
 
 trble_result_e trble_netmgr_attr_get_data(struct bledev *dev, trble_attr_handle attr_handle, trble_data *data)
 {
+	(void)dev;
 	trble_result_e ret = TRBLE_SUCCESS;
 
-	if (data != NULL && data->data != NULL){
+	if (data != NULL && data->data != NULL) {
 		data->data = rtw_ble_server_att_get_data_ptr(attr_handle);
 		data->length = rtw_ble_server_att_get_length(attr_handle);
 	} else {
@@ -542,16 +570,19 @@ trble_result_e trble_netmgr_attr_get_data(struct bledev *dev, trble_attr_handle 
 
 trble_result_e trble_netmgr_attr_reject(struct bledev *dev, trble_attr_handle attr_handle, uint8_t app_errorcode)
 {
+	(void)dev;
 	return rtw_ble_server_reject(attr_handle, app_errorcode);
 }
 
 trble_result_e trble_netmgr_server_disconnect(struct bledev *dev, trble_conn_handle con_handle)
 {
+	(void)dev;
 	return rtw_ble_server_disconnect(con_handle);
 }
 
 trble_result_e trble_netmgr_get_mac_addr_by_conn_handle(struct bledev *dev, trble_conn_handle con_handle, uint8_t bd_addr[TRBLE_BD_ADDR_MAX_LEN])
 {
+	(void)dev;
 	trble_result_e ret = TRBLE_SUCCESS;
 	uint8_t *bd_addr_reverse;
 	bd_addr_reverse = rtw_ble_server_get_mac_address_by_conn_handle(con_handle);
@@ -566,10 +597,11 @@ trble_result_e trble_netmgr_get_mac_addr_by_conn_handle(struct bledev *dev, trbl
 
 trble_result_e trble_netmgr_get_conn_handle_by_addr(struct bledev *dev, uint8_t bd_addr[TRBLE_BD_ADDR_MAX_LEN], trble_conn_handle *con_handle)
 {
+	(void)dev;
 	uint8_t addr[TRBLE_BD_ADDR_MAX_LEN];
 	_reverse_mac(bd_addr, addr);
 	*con_handle = rtw_ble_server_get_conn_handle_by_address(addr);
-	if (*con_handle < 16 || *con_handle > 26){
+	if (*con_handle < 16 || *con_handle > 26) {
 		return TRBLE_FAIL;
 	}
 	return TRBLE_SUCCESS;
@@ -577,6 +609,7 @@ trble_result_e trble_netmgr_get_conn_handle_by_addr(struct bledev *dev, uint8_t 
 
 trble_result_e trble_netmgr_set_gap_device_name(struct bledev *dev, uint8_t* device_name)
 {
+	(void)dev;
 	return rtw_ble_server_set_device_name(device_name); 
 }
 
@@ -584,68 +617,82 @@ trble_result_e trble_netmgr_set_gap_device_name(struct bledev *dev, uint8_t* dev
 /*** Advertiser(Broadcaster) ***/
 trble_result_e trble_netmgr_set_adv_data(struct bledev *dev, trble_data *data)
 {
+	(void)dev;
 	return rtw_ble_server_set_adv_data(data->data, data->length);
 }
 
 trble_result_e trble_netmgr_set_adv_resp(struct bledev *dev, trble_data *data)
 {
+	(void)dev;
 	return rtw_ble_server_set_adv_name(data->data, data->length);
 }
 
 trble_result_e trble_netmgr_set_adv_type(struct bledev *dev, trble_adv_type_e adv_type, trble_addr *addr)
 {
+	(void)dev;
 	return rtw_ble_server_set_adv_type(adv_type, addr);
 }
 
 trble_result_e trble_netmgr_set_adv_interval(struct bledev *dev, uint16_t interval)
 {
+	(void)dev;
 	return rtw_ble_server_set_adv_interval(interval);
 }
 
 trble_result_e trble_netmgr_set_adv_txpower(struct bledev *dev, uint16_t tx_power)
 {
+	(void)dev;
 	return rtw_ble_server_set_adv_txpower(tx_power);
 }
 
 trble_result_e trble_netmgr_stop_adv(struct bledev *dev)
 {
+	(void)dev;
 	return rtw_ble_server_stop_adv();
 }
 
 trble_result_e trble_netmgr_start_adv(struct bledev *dev)
 {
+	(void)dev;
 	return rtw_ble_server_start_adv();
 }
+
 #if defined (RTK_BLE_5_0_AE_ADV_SUPPORT) && RTK_BLE_5_0_AE_ADV_SUPPORT
 trble_result_e trble_netmgr_create_multi_adv(struct bledev *dev, uint8_t adv_event_prop, uint32_t *primary_adv_interval,
 													uint8_t own_addr_type, uint8_t *own_addr_val, uint8_t *adv_handle)
 {
+	(void)dev;
 	return rtw_ble_server_create_multi_adv(adv_event_prop, primary_adv_interval,
 										 own_addr_type, own_addr_val, adv_handle);
 }
 
 trble_result_e trble_netmgr_delete_multi_adv(struct bledev *dev, uint8_t adv_handle)
 {
+	(void)dev;
 	return rtw_ble_server_delete_multi_adv(adv_handle);
 }
 
 trble_result_e trble_netmgr_set_multi_adv_data(struct bledev *dev, uint8_t adv_handle, uint8_t *pdata, uint8_t len)
 {
+	(void)dev;
 	return rtw_ble_server_set_multi_adv_data(adv_handle, pdata, len);
 }
 
 trble_result_e trble_netmgr_set_multi_resp_data(struct bledev *dev, uint8_t adv_handle, uint8_t *pdata, uint8_t len)
 {
+	(void)dev;
 	return rtw_ble_server_set_multi_resp_data(adv_handle, pdata, len);
 }
 
 trble_result_e trble_netmgr_start_multi_adv(struct bledev *dev, uint8_t adv_handle)
 {
+	(void)dev;
 	return rtw_ble_server_start_multi_adv(adv_handle);
 }
 
 trble_result_e trble_netmgr_stop_multi_adv(struct bledev *dev, uint8_t adv_handle)
 {
+	(void)dev;
 	int retn = rtw_ble_server_stop_multi_adv(adv_handle);
 	return retn;
 }
@@ -653,12 +700,13 @@ trble_result_e trble_netmgr_stop_multi_adv(struct bledev *dev, uint8_t adv_handl
 
 trble_result_e trble_netmgr_coc_init(struct bledev *dev, trble_le_coc_init_config *le_coc)
 {
+	(void)dev;
 	return rtw_ble_le_coc_init(le_coc);
 }
 
-
 trble_result_e trble_netmgr_coc_register_psm(struct bledev *dev, uint8_t is_reg, uint16_t psm)
 {
+	(void)dev;
 	return rtk_bt_le_gap_coc_register_psm(is_reg, psm);
 }
 
@@ -666,33 +714,39 @@ trble_result_e trble_netmgr_coc_set_psm_security(struct bledev *dev, uint16_t le
 											uint8_t sec_mode,
 											uint8_t key_size)
 {
+	(void)dev;
 	return rtk_bt_le_gap_coc_set_psm_security(le_psm, active, sec_mode, key_size);
 }
 
 trble_result_e trble_netmgr_coc_set_param(struct bledev *dev, uint16_t value)
 {
+	(void)dev;
 	uint8_t param_type = 1;
 	return rtk_bt_le_gap_coc_set_param(param_type, value);
 }
 
 trble_result_e trble_netmgr_coc_get_param(struct bledev *dev, uint8_t param_type, uint16_t cid, uint16_t *value)
 {
+	(void)dev;
 	uint8_t ret = rtk_bt_le_gap_coc_get_chan_param(param_type, cid, value);
 	return ret;
 }
 
 trble_result_e trble_netmgr_coc_connect(struct bledev *dev, uint16_t conn_handle, uint16_t le_psm)
 {
+	(void)dev;
 	return rtk_bt_le_gap_coc_connect(conn_handle, le_psm);
 }
 
 trble_result_e trble_netmgr_coc_disconnect(struct bledev *dev, uint16_t cid)
 {
+	(void)dev;
 	return rtk_bt_le_gap_coc_disconnect(cid);
 }
 
 trble_result_e trble_netmgr_coc_send_data(struct bledev *dev, uint16_t cid, uint16_t len, uint8_t *data)
 {
+	(void)dev;
 	return rtk_bt_le_gap_coc_send_data(cid, len, data);
 }
 

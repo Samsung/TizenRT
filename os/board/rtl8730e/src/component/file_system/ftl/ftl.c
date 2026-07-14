@@ -55,7 +55,7 @@
 #endif
 
 #ifdef CONFIG_PLATFORM_TIZENRT_OS
-#define FTL_LONGEST_WAIT_TIME 0xffff
+#define FTL_LONGEST_WAIT_TIME MUTEX_WAIT_TIMEOUT
 #endif
 /////////////////////////////////////////////////////////////////
 #define LOGIC_ADDR_MAP_BIT_NUM 12
@@ -67,8 +67,6 @@ uint8_t        g_doingGarbageCollection = 0;
 uint8_t        g_PAGE_num = 0;
 uint8_t        g_free_page_count;
 uint8_t        g_active = 0;
-
-ALIGNMTO(64) rtos_mutex_t ftl_mutex_lock;
 
 #if defined(FEATURE_WRITE_RECYCLE) && (FEATURE_WRITE_RECYCLE == 1)
 uint8_t  g_read_pageID;
@@ -110,7 +108,7 @@ struct Page_T {
 };
 
 #ifdef CONFIG_PLATFORM_TIZENRT_OS
-rtos_sema_t  ftl_sem = NULL;
+rtos_mutex_t ftl_sem = NULL;
 #elif
 QueueHandle_t ftl_sem = NULL;
 #endif
@@ -615,14 +613,15 @@ uint8_t ftl_page_garbage_collect(uint32_t page_thresh, uint32_t cell_thresh)
 {
 	uint8_t result = 0;
 
-	if (NULL != ftl_sem)
-	{
 #ifdef CONFIG_PLATFORM_TIZENRT_OS
-		rtos_sema_give(ftl_sem);
-#elif
-		xSemaphoreTakeRecursive(ftl_sem, portMAX_DELAY);
-#endif
+	if (rtos_mutex_recursive_take(ftl_sem, FTL_LONGEST_WAIT_TIME) != SUCCESS) {
+		return 0;
 	}
+#elif
+	if (NULL != ftl_sem) {
+		xSemaphoreTakeRecursive(ftl_sem, portMAX_DELAY);
+	}
+#endif
 
 
 	if (g_doingGarbageCollection == 0) {
@@ -643,7 +642,7 @@ uint8_t ftl_page_garbage_collect(uint32_t page_thresh, uint32_t cell_thresh)
 		if (NULL != ftl_sem)
 		{
 #ifdef CONFIG_PLATFORM_TIZENRT_OS
-			rtos_sema_take(ftl_sem, FTL_LONGEST_WAIT_TIME);
+			rtos_mutex_recursive_give(ftl_sem);
 #elif
 			xSemaphoreGiveRecursive(ftl_sem);
 #endif
@@ -1173,15 +1172,21 @@ uint32_t ftl_write(uint16_t logical_addr, uint32_t w_data)
 //	}
 //
 //#endif
-	if (NULL != ftl_sem){
 #ifdef CONFIG_PLATFORM_TIZENRT_OS
-		rtos_sema_give(ftl_sem);
+	if (rtos_mutex_recursive_take(ftl_sem, FTL_LONGEST_WAIT_TIME) == SUCCESS) {
+		sem_flag = TRUE;
+	}
 #elif
+	if (NULL != ftl_sem) {
 		if(xSemaphoreTakeRecursive(ftl_sem, portMAX_DELAY) == TRUE)
-#endif
 		{
 			sem_flag = TRUE;
 		}
+	}
+#endif
+	if (sem_flag != TRUE) {
+		ret = ERROR_MUTEX_GET_TIMEOUT;
+		goto L_fail;
 	}
 
 
@@ -1243,7 +1248,9 @@ L_retry:
 				// invalid page and format it
 				uint8_t new_sequence = ftl_get_page_seq(g_pPage + g_cur_pageID) + 1;
 				if (!ftl_page_format(g_pPage + new_cur_pageID, new_sequence)) {
-					return FTL_WRITE_ERROR_ERASE_FAIL;
+					ret = FTL_WRITE_ERROR_ERASE_FAIL;
+					dbg("FTL page %u format failed\n", new_cur_pageID);
+					goto L_fail;
 				}
 
 				// updata current page info
@@ -1270,7 +1277,7 @@ L_retry:
 L_fail:
 		if (sem_flag){
 #ifdef CONFIG_PLATFORM_TIZENRT_OS
-			rtos_sema_take(ftl_sem, FTL_LONGEST_WAIT_TIME);
+			rtos_mutex_recursive_give(ftl_sem);
 #elif
 			xSemaphoreGiveRecursive(ftl_sem);
 #endif
@@ -1425,7 +1432,6 @@ uint32_t ftl_secure_init(void)
 SRAMDRAM_ONLY_TEXT_SECTION
 uint32_t ftl_init(uint32_t u32PageStartAddr, uint8_t pagenum)
 {
-	rtos_mutex_create(&ftl_mutex_lock);
 	if (pagenum < 3) {
 		pagenum = 3;
 	}
@@ -1433,7 +1439,9 @@ uint32_t ftl_init(uint32_t u32PageStartAddr, uint8_t pagenum)
 
 	if (ftl_sem == NULL) {
 #ifdef CONFIG_PLATFORM_TIZENRT_OS
-		rtos_sema_create(&ftl_sem, 0, 0);
+		if (rtos_mutex_recursive_create(&ftl_sem) != SUCCESS) {
+			return FTL_INIT_ERROR_ERASE_FAIL;
+		}
 #elif
 		ftl_sem = xSemaphoreCreateRecursiveMutex();
 #endif
