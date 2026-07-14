@@ -158,6 +158,10 @@ void data_preprocess(void *pdata, uint16_t offset, uint16_t size)
 {
 #if defined(CONFIG_FTL_ENABLE) && defined(CONFIG_FTL_SECURE_KEY_ENABLED)
 	data_preprocess_s(pdata, offset, size);
+#else
+	(void)offset;
+	(void)pdata;
+	(void)size;
 #endif
 }
 
@@ -165,6 +169,10 @@ void data_postprocess(void *pdata, uint16_t offset, uint16_t size)
 {
 #if defined(CONFIG_FTL_ENABLE) && defined(CONFIG_FTL_SECURE_KEY_ENABLED)
 	data_postprocess_s(pdata, offset, size);
+#else
+	(void)offset;
+	(void)pdata;
+	(void)size;
 #endif
 }
 #endif
