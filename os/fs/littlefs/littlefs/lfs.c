@@ -4667,7 +4667,7 @@ static int lfs_mount_(lfs_t *lfs, const struct lfs_config *cfg) {
     if (is_valid_sig){
         return LFS_ERR_OK;
     }
-    return LFS_ERR_CORRUPT;
+    err = LFS_ERR_CORRUPT;
 
 cleanup:
     lfs_unmount_(lfs);
