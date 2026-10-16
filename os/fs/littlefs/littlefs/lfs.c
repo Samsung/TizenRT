@@ -6634,7 +6634,7 @@ int lfs_check_format(lfs_t *lfs, const struct lfs_config *cfg)
     }
 	err = lfs_init(lfs, cfg);
     if (err) {
-        goto cleanup;
+        goto unlock;
     }
 	lfs_mdir_t dir = {.tail = {0, 1}};
 	struct lfs_tortoise_t tortoise = {
@@ -6667,6 +6667,7 @@ int lfs_check_format(lfs_t *lfs, const struct lfs_config *cfg)
 	}
 cleanup:
 	lfs_deinit(lfs);
+unlock:
     LFS_UNLOCK(cfg);
 	return err;
 }
