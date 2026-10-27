@@ -69,7 +69,7 @@ void binary_manager_unregister_statecb(int pid)
 	int bin_idx;
 	struct tcb_s *tcb;
 	statecb_node_t *cb_node;
-	binmgr_statecb_response_t response_msg;
+	binmgr_statecb_response_t response_msg = { 0 };
 	char q_name[BIN_PRIVMQ_LEN];
 
 	if (pid < 0) {
@@ -124,7 +124,7 @@ void binary_manager_register_statecb(int pid, binmgr_cb_t *cb_info)
 	struct tcb_s *tcb;
 	statecb_node_t *cb_node;
 	char q_name[BIN_PRIVMQ_LEN];
-	binmgr_statecb_response_t response_msg;
+	binmgr_statecb_response_t response_msg = { 0 };
 
 	if (pid < 0 || cb_info == NULL) {
 		bmdbg("Invalid pid %d\n", pid);
