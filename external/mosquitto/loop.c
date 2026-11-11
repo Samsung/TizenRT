@@ -24,12 +24,6 @@ Contributors:
 #include <time.h>
 #endif
 
-#if defined(__TINYARA__)
-#ifndef FD_SETSIZE
-#define FD_SETSIZE	(CONFIG_NFILE_DESCRIPTORS + CONFIG_NSOCKET_DESCRIPTORS)
-#endif
-#endif
-
 #include "mosquitto.h"
 #include "mosquitto_internal.h"
 #include "net_mosq.h"

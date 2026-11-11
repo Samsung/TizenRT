@@ -91,9 +91,6 @@
 #define DEFAULT_SERVER_IPV4 "coap://127.0.0.1"
 
 /* Definitions*/
-#ifndef FD_SETSIZE
-#define FD_SETSIZE  (CONFIG_NFILE_DESCRIPTORS + CONFIG_NSOCKET_DESCRIPTORS)
-#endif
 
 #ifndef STDIN_FILENO
 #define STDIN_FILENO 0

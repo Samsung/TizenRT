@@ -1418,15 +1418,14 @@ int client_main(void)
 #ifdef LWM2M_BOOTSTRAP
 		update_bootstrap_info(&previousState, lwm2mH);
 #endif
-		printf("got connection, now trying select %d:%d, %lu:%lu\n", data.sock + 1, CONFIG_NSOCKET_DESCRIPTORS,
+		printf("got connection, now trying select %d, %lu:%lu\n", FD_SETSIZE,
 			   tv.tv_sec, tv.tv_usec);
 		usleep(20000);
 		/*
 		 * This part will set up an interruption until an event happen on SDTIN or the socket until "tv" timed out (set
 		 * with the precedent function)
 		 */
-		result = select(CONFIG_NFILE_DESCRIPTORS +
-						CONFIG_NSOCKET_DESCRIPTORS, &readfds,
+		result = select(FD_SETSIZE, &readfds,
 						NULL, NULL, &tv);
 		ret_timestamp = clock_gettime(CLOCK_REALTIME, &tv2);
 		printf("select exits with value %d\n", result);

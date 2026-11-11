@@ -38,6 +38,7 @@
 #include <poll.h>
 #endif
 #include <errno.h>
+#include <limits.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -935,15 +936,11 @@ static void tc_fs_vfs_dup_invalid_fd_n(void)
 	/* Nagative case with invalid argument, invalid fd. It will return ERROR */
 
 	/* Testcase */
-#if CONFIG_NFILE_DESCRIPTORS > 0
 	fd = dup(INVALID_DESCRIPTOR);
 	TC_ASSERT_LT_CLEANUP("dup", fd, 0, close(fd));
-#endif
 
-#if defined(CONFIG_NET) && CONFIG_NSOCKET_DESCRIPTORS > 0
-	fd = dup(CONFIG_NFILE_DESCRIPTORS + CONFIG_NSOCKET_DESCRIPTORS);
+	fd = dup(OPEN_MAX);
 	TC_ASSERT_LT_CLEANUP("dup", fd, 0, close(fd));
-#endif
 
 	TC_SUCCESS_RESULT();
 }
@@ -1021,7 +1018,7 @@ static void tc_fs_vfs_dup2_invalid_fd_n(void)
 
 	/* Testcase */
 	fd = -1;
-	ret = dup2(CONFIG_NFILE_DESCRIPTORS + CONFIG_NSOCKET_DESCRIPTORS, fd);
+	ret = dup2(OPEN_MAX, fd);
 	close(fd);
 	TC_ASSERT_LT("dup2", fd, 0);
 	TC_ASSERT_EQ("dup2", ret, ERROR);
