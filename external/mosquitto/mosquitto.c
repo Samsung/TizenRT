@@ -49,9 +49,7 @@ static unsigned int init_refcount = 0;
 #define HAVE_PSELECT
 #endif
 #if defined(__TINYARA__)
-#ifndef FD_SETSIZE
-#define FD_SETSIZE	(CONFIG_NFILE_DESCRIPTORS + CONFIG_NSOCKET_DESCRIPTORS)
-#endif
+
 #endif
 void mosquitto__destroy(struct mosquitto *mosq);
 
