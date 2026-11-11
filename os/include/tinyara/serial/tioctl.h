@@ -214,6 +214,7 @@
 
 #define TIOCSSWAP       _TIOC(0x0035)  /* Set RX/TX Swap */
 #define TIOCGSWAP       _TIOC(0x0036)  /* Get RX/TX Swap */
+#define TIOCLOOPBACK    _TIOC(0x0037)  /* Set/Get UART loopback mode */
 
 #define SER_SWAP_ENABLED   (1 << 0) /* Enable/disable RX/TX swap */
 

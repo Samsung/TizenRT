@@ -27,10 +27,6 @@
 #include <ocstack.h>
 #include "uuid/uuid.h"
 
-#if CONFIG_NSOCKET_DESCRIPTORS > 0
-extern struct netif *g_netdevices;
-#endif
-
 void uuid_generate_random(uuid_t out)
 {
 	int i = 0;

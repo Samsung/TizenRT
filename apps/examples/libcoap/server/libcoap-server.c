@@ -49,9 +49,6 @@ struct coap_server_input {
 	char **argv;
 };
 
-#ifndef FD_SETSIZE
-#define FD_SETSIZE	(CONFIG_NFILE_DESCRIPTORS + CONFIG_NSOCKET_DESCRIPTORS)
-#endif
 #endif /* __TINYARA__ */
 
 #define COAP_STANDARD_PORT "5683"
