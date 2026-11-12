@@ -135,8 +135,8 @@ SECTIONS
 		__flash_text_start__ = .;
 		_stext_flash = ABSOLUTE(.);
 
-		*(.text)		/* .text sections (code) */
-		EXCLUDE_FILE (*arm_mmu.o *arm_cpupause.o *arm_testset.o *spinlock.o)*(.text*)      /* .text* sections (code) */
+		EXCLUDE_FILE (*arm_head.o *arm_cpuhead.o) *(.text)		/* .text sections (code) */
+		EXCLUDE_FILE (*arm_head.o *arm_cpuhead.o *arm_mmu.o *arm_cpupause.o *arm_testset.o *spinlock.o)*(.text*)      /* .text* sections (code) */
 		*(.rodata)      /* .rodata sections (constants, strings, etc.) */
 		*(.rodata*)     /* .rodata* sections (constants, strings, etc.) */
 		*(.glue_7)      /* glue arm to thumb code */
@@ -176,6 +176,8 @@ SECTIONS
 		*(.cpu1start)
 		*(.timesensitive.text*)
 		*(.sramdram.only.text*)     
+		*arm_head.o (.text*)
+		*arm_cpuhead.o (.text*)
 		/* Place arm_mmu.c in PSRAM to reduce delay in boot sequence */
 		*arm_mmu.o (.text*)
 		*arm_cpupause.o (.text*)
