@@ -58,3 +58,7 @@ CSRCS += inic_ipc_host.c \
 
 DEPPATH += --dep-path component/wifi/inic
 VPATH += :component/wifi/inic
+
+# The inic host glue uses the BT component osif.h (unconditional on WiFi)
+CFLAGS += -I$(COMPONENT_DIR)/bluetooth/inc
+

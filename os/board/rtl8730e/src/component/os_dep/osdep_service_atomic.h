@@ -26,6 +26,10 @@
 #endif
 #endif
 
+#if defined(CONFIG_ARCH_CHIP_RTL8730E)
+#define STDATOMIC
+#endif
+
 #if defined(STDATOMIC)
 //#include <stdatomic.h>
 #ifndef __cplusplus
