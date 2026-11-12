@@ -134,6 +134,7 @@ SECTIONS
 	{
 		__flash_text_start__ = .;
 		_stext_flash = ABSOLUTE(.);
+		_stext = ABSOLUTE(.);
 
 		EXCLUDE_FILE (*arm_head.o *arm_cpuhead.o) *(.text)		/* .text sections (code) */
 		EXCLUDE_FILE (*arm_head.o *arm_cpuhead.o *arm_mmu.o *arm_cpupause.o *arm_testset.o *spinlock.o)*(.text*)      /* .text* sections (code) */
@@ -160,6 +161,7 @@ SECTIONS
 		. = ALIGN(4);
 
 		_etext_flash = ABSOLUTE(.);
+		_etext = ABSOLUTE(.);
 		__flash_text_end__ = .;
 	} > CA32_IMG2_XIP
 
