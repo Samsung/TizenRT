@@ -468,12 +468,15 @@ int compress_init(int filfd, uint16_t offset, off_t *filelen)
 	if (compression_header->compression_format == COMPRESSION_TYPE_LZMA) {
 		buffers.read_buffer = (unsigned char *)kmm_malloc(compression_header->blocksize + LZMA_PROPS_SIZE);
 		if (buffers.read_buffer == NULL) {
-			return -ENOMEM;
+			ret = -ENOMEM;
+			goto error_with_header;
 		}
 		buffers.out_buffer = (unsigned char *)kmm_malloc(compression_header->blocksize);
 		if (buffers.out_buffer == NULL) {
 			kmm_free(buffers.read_buffer);
-			return -ENOMEM;
+			buffers.read_buffer = NULL;
+			ret = -ENOMEM;
+			goto error_with_header;
 		}
 	}
 #elif CONFIG_COMPRESSION_TYPE == MINIZ
@@ -481,17 +484,26 @@ int compress_init(int filfd, uint16_t offset, off_t *filelen)
 	if (compression_header->compression_format == COMPRESSION_TYPE_MINIZ) {
 		buffers.read_buffer = (unsigned char *)kmm_malloc(compressBound(compression_header->blocksize));
 		if (buffers.read_buffer == NULL) {
-			return -ENOMEM;
+			ret = -ENOMEM;
+			goto error_with_header;
 		}
 		buffers.out_buffer = (unsigned char *)kmm_malloc(compression_header->blocksize);
 		if (buffers.out_buffer == NULL) {
 			kmm_free(buffers.read_buffer);
-			return -ENOMEM;
+			buffers.read_buffer = NULL;
+			ret = -ENOMEM;
+			goto error_with_header;
 		}
 	}
 #endif
 
+	return OK;
+
+error_with_header:
+	kmm_free(compression_header);
+	compression_header = NULL;
 error_compress_init:
+	active_filefd = -1;
 	return ret;
 }
 
