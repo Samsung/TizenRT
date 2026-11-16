@@ -334,9 +334,18 @@ int armino_i2c_transfer(struct i2c_dev_s *dev, struct i2c_msg_s *msgs, int msgc)
 	 struct armino_i2c_priv_s *priv = (struct armino_i2c_priv_s *)dev;
 	 int ret = OK;
 	 bk_err_t err;
-	 uint8_t i = 0;
-	 uint16_t addr = msgs->addr;
+	 int i;
+	 uint16_t addr;
 	 uint32_t timeout_ms = 2000;
+
+	 /* I2C_TRANSFER() passes dev/msgs through without any check, so the
+	  * callee must validate them. The sibling ops (setaddress/setclock)
+	  * already check dev the same way.
+	  */
+	 if (priv == NULL || msgs == NULL || msgc <= 0) {
+		 i2cerr("ERROR: invalid arg dev=%p msgs=%p msgc=%d\n", dev, msgs, msgc);
+		 return ERROR;
+	 }
 
 	 /* Ensure that address or flags don't change meanwhile */
 	 sem_wait(&priv->sem_excl);
