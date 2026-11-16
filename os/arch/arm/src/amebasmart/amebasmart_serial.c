@@ -772,14 +772,13 @@ static void rtl8730e_log_up_txint(struct uart_dev_s *dev, bool enable)
 {
 	struct rtl8730e_up_dev_s *priv = (struct rtl8730e_up_dev_s *)dev->priv;
 	DEBUGASSERT(priv);
+	irqstate_t flags = enter_critical_section();
 	priv->txint_enable = enable;
 #ifdef CONFIG_PM
-	irqstate_t flags = enter_critical_section();
 	if (log_uart_active_state != enable) {	/* State has changed */
 		bsp_pm_domain_control(BSP_UART_DRV, enable);
 		log_uart_active_state = enable;
 	}
-	leave_critical_section(flags);
 #endif
 	if (enable) {
 		LOGUART_INTConfig(LOGUART_DEV, LOGUART_TX_EMPTY_PATH_4_INTR, ENABLE);
@@ -788,6 +787,7 @@ static void rtl8730e_log_up_txint(struct uart_dev_s *dev, bool enable)
 		LOGUART_INTConfig(LOGUART_DEV, LOGUART_TX_EMPTY_PATH_4_INTR, DISABLE);
 		//LOGUART_RxCmd(LOGUART_DEV, DISABLE);
 	}
+	leave_critical_section(flags);
 }
 
 /****************************************************************************
@@ -1027,14 +1027,12 @@ static int rtl8730e_up_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 		rtl8730e_up_rxint(dev, priv->rxint_enable);
 		break;
 
-#ifdef TIOCLOOPBACK
 	case TIOCLOOPBACK:
 		if (!arg) {
 			return -EINVAL;
 		}
 		serial_control_loopback(sdrv[uart_index_get(priv->tx)], *(bool *)arg);
 		break;
-#endif
 	default:
 		ret = -ENOTTY;
 		break;
