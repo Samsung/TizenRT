@@ -80,7 +80,13 @@ int get_errno(void);
 #include <tinyara/config.h>
 #include <stdint.h>
 
-extern char assert_info_str[CONFIG_STDIO_BUFFER_SIZE];
+/* Size of the buffer that carries the ASSERT_INFO message to up_assert().
+ * Independent of CONFIG_STDIO_BUFFER_SIZE, which sizes FILE stream
+ * buffers and is forced to 0 when CONFIG_NFILE_STREAMS is 0.
+ */
+#define ASSERT_INFO_STR_SIZE 128
+
+extern char assert_info_str[ASSERT_INFO_STR_SIZE];
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -97,7 +103,7 @@ extern char assert_info_str[CONFIG_STDIO_BUFFER_SIZE];
 #define ASSERT_INFO(f, fmt, ...) \
 	{ \
 		if (!(f)) { \
-			  snprintf(assert_info_str, CONFIG_STDIO_BUFFER_SIZE, fmt, ##__VA_ARGS__); \
+			  snprintf(assert_info_str, ASSERT_INFO_STR_SIZE, fmt, ##__VA_ARGS__); \
 			  up_assert((const uint8_t *)__FILE__, (int)__LINE__); \
 		} \
 	}
@@ -115,7 +121,7 @@ extern char assert_info_str[CONFIG_STDIO_BUFFER_SIZE];
 
 #define DEBUGPANIC_INFO(fmt, ...) \
 	do { \
-			snprintf(assert_info_str, CONFIG_STDIO_BUFFER_SIZE, fmt, ##__VA_ARGS__); \
+			snprintf(assert_info_str, ASSERT_INFO_STR_SIZE, fmt, ##__VA_ARGS__); \
 			up_assert((const uint8_t *)__FILE__, (int)__LINE__); \
 	} while(0); \
 
@@ -150,7 +156,7 @@ extern char assert_info_str[CONFIG_STDIO_BUFFER_SIZE];
 #define ASSERT_INFO(f, fmt, ...) \
 	{ \
 		if (!(f)) { \
-			  snprintf(assert_info_str, CONFIG_STDIO_BUFFER_SIZE, fmt, ##__VA_ARGS__); \
+			  snprintf(assert_info_str, ASSERT_INFO_STR_SIZE, fmt, ##__VA_ARGS__); \
 			  up_assert(); \
 		} \
 	}
@@ -186,7 +192,7 @@ extern char assert_info_str[CONFIG_STDIO_BUFFER_SIZE];
 #define DEBUGASSERT_INFO(f, fmt, ...) \
 	{ \
 		if (!(f)) { \
-			  snprintf(assert_info_str, CONFIG_STDIO_BUFFER_SIZE, fmt, ##__VA_ARGS__): \
+			  snprintf(assert_info_str, ASSERT_INFO_STR_SIZE, fmt, ##__VA_ARGS__); \
 			  up_assert(); \
 		} \
 	}
