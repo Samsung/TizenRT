@@ -883,6 +883,23 @@
 /* Compress driver ioctl definitions ****************************************/
 
 #define _COMPIOCVALID(c)      (_IOC_TYPE(c) == _COMPBASE)
+
+/* Mminfo driver ioctl commands *********************************************/
+
+/* TizenRT legacy note: these commands used base 0x2200 before the NuttX
+ * 12.13.0 sync, where that number space has since been assigned to the
+ * SPI driver.  The mminfo ioctls now live at their own base.
+ */
+
+#define _MMINFOBASE     (0x4a00) /* Mminfo device ioctl commands */
+
+#define _MMINFOIOCVALID(c)      (_IOC_TYPE(c) == _MMINFOBASE)
+#define _MMINFOIOC(nr)          _IOC(_MMINFOBASE, nr)
+
+#define MMINFOIOC_HEAP               _MMINFOIOC(0x0001)
+#define MMINFOIOC_PARSE              _MMINFOIOC(0x0002)
+#define MMINFOIOC_MNG_ALLOCFAIL      _MMINFOIOC(0x0003)
+#define MMINFOIOC_GC                 _MMINFOIOC(0x0004)
 #define _COMPIOC(nr)          _IOC(_COMPBASE, nr)
 
 #define COMPIOC_COMPRESS           _COMPIOC(0x0001)

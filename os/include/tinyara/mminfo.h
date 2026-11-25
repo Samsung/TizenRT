@@ -32,6 +32,24 @@
 #define MMINFO_DRVPATH     "/dev/mminfo"
 
 #if defined(CONFIG_DEBUG_MM_HEAPINFO)
+/* Heap info parse modes (heapinfo_option_s.mode) */
+
+#define HEAPINFO_SIMPLE             1
+#define HEAPINFO_DETAIL_ALL         2
+#define HEAPINFO_DETAIL_PID         3
+#define HEAPINFO_DETAIL_FREE        4
+#define HEAPINFO_DETAIL_SPECIFIC_HEAP 5
+#define HEAPINFO_INIT_PEAK          6
+#define HEAPINFO_DUMP_HEAP          7
+#define HEAPINFO_PID_ALL           (-1)
+
+/* Heap types (heapinfo_option_s.heap_type) */
+
+#define HEAPINFO_HEAP_TYPE_KERNEL   1
+#ifdef CONFIG_APP_BINARY_SEPARATION
+#define HEAPINFO_HEAP_TYPE_BINARY   2
+#endif
+
 struct heapinfo_option_s {
 	int heap_type;
 	int mode;

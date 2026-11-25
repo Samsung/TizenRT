@@ -479,8 +479,14 @@ bool kmm_is_locked(void);
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 void heapinfo_set_pid(void *address, pid_t pid);
 #  define DEBUG_SET_PID(mem, pid) heapinfo_set_pid(mem, pid)
+void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid);
+void heapinfo_dump_heap(FAR struct mm_heap_s *heap);
 #else
 #  define DEBUG_SET_PID(mem, pid)
+#endif
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+FAR struct mm_heap_s *mm_get_app_heap_with_name(FAR char *app_name);
 #endif
 
 /* Functions contained in mm_memdump.c **************************************/
