@@ -485,6 +485,13 @@ struct task_group_s {
 	FAR struct binary_s *tg_bininfo;  /* Describes resources used by program      */
 #endif
 
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Binary separation (loadable user binaries) *****************************/
+
+	int tg_binidx;                      /* Index of the binary in the binary
+	                                     * manager table (-1 if none)        */
+#endif
+
 #ifdef CONFIG_SCHED_HAVE_PARENT
 	/* Child exit status ******************************************************/
 
@@ -582,6 +589,13 @@ struct tcb_s {
 	/* Task Group *************************************************************/
 
 	FAR struct task_group_s *group;        /* Pointer to shared task group    */
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Binary separation lists (per-binary realtime/non-realtime tasks) *******/
+
+	FAR struct tcb_s *bin_flink;           /* Doubly linked list per binary   */
+	FAR struct tcb_s *bin_blink;
+#endif
 
 	/* Group membership *******************************************************/
 
@@ -1857,6 +1871,30 @@ void nxsched_sleep(unsigned int sec);
 
 int nxsched_nanosleep(FAR const struct timespec *rqtp,
                       FAR struct timespec *rmtp);
+
+/* Stack monitor save information (used by the stackmonitor tool) */
+
+#ifndef CONFIG_MAX_TASKS
+#define CONFIG_MAX_TASKS 32   /* placeholder, overridden by the build */
+#endif
+
+#define STKMON_MAX_LOGS (CONFIG_MAX_TASKS * 2)
+
+/* Structure for saving terminated task/pthread information with stack monitor. */
+struct stkmon_save_s {
+	clock_t timestamp;
+	pid_t chk_pid;
+	size_t chk_stksize;
+	size_t chk_peaksize;
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	int chk_peakheap;
+#endif
+#if (CONFIG_TASK_NAME_SIZE > 0)
+	char chk_name[CONFIG_TASK_NAME_SIZE + 1];
+#endif
+};
+
+void stkmon_copy_log(FAR struct stkmon_save_s *dest_arr);
 
 #undef EXTERN
 #if defined(__cplusplus)

@@ -95,6 +95,13 @@
 #define WDIOC_CAPTURE    _WDIOC(0x005)
 #define WDIOC_KEEPALIVE  _WDIOC(0x006)
 
+/* TizenRT legacy extensions: pause the running watchdog while keeping the
+ * remaining timeout, and resume it with that remaining timeout.
+ */
+
+#define WDIOC_PAUSE      _WDIOC(0x007)
+#define WDIOC_RESUME     _WDIOC(0x008)
+
 #define WDIOC_MINTIME    _WDIOC(0x080)
 
 /* Bit Settings *************************************************************/
@@ -105,6 +112,7 @@
 #define WDFLAGS_RESET    (1 << 1) /* 1=Reset when the watchdog timer expires */
 #define WDFLAGS_CAPTURE  (1 << 2) /* 1=Call the user function when the
                                    *   watchdog timer expires */
+#define WDFLAGS_WAIT     (1 << 3) /* 1=The watchdog is suspended (paused) */
 
 /* Keepalive Actions ********************************************************/
 
