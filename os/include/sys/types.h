@@ -174,6 +174,22 @@ typedef uint16_t     ino_t;
 
 typedef uint16_t     nlink_t;
 
+/* Floating point types.  The bundled external/include/libcxx C++ library
+ * re-exports ::float32/::float64/::double_t from its <cstddef> (it is the
+ * C++ stack that the board Make.defs select through ARCHXXINCLUDES); the
+ * NuttX 12.13.0 sync dropped these typedefs from the pre-sync types header
+ * together with the rest of that file's payload (TD-BUILD-02).
+ */
+
+typedef float float32;
+#ifndef CONFIG_HAVE_DOUBLE
+typedef float double_t;
+typedef float float64;
+#else
+typedef double double_t;
+typedef double float64;
+#endif
+
 /* pid_t is used for process IDs and process group IDs. It must be signed
  * because negative PID values are used to represent invalid PIDs.
  */
@@ -408,9 +424,16 @@ extern "C"
 #define EXTERN extern
 #endif
 
-/* This entry point must be supplied by the application */
+/* This entry point must be supplied by the application.  The symbol is a
+ * function-name macro in the pre-sync init model; the NuttX 12.13.0 Kconfig
+ * keeps CONFIG_INIT_ENTRYPOINT as a boolean (the entry is selected through
+ * CONFIG_INIT_ENTRY/CONFIG_INIT_ENTRYNAME), and in the protected build the
+ * entry point is taken from the userspace blob header instead.  Only emit
+ * the prototype for the identifier-style model.
+ */
 
-#ifdef CONFIG_INIT_ENTRYPOINT
+#if defined(CONFIG_INIT_ENTRYPOINT) && (CONFIG_INIT_ENTRYPOINT != 1) && \
+	!defined(CONFIG_BUILD_PROTECTED)
 int CONFIG_INIT_ENTRYPOINT(int argc, FAR char *argv[]);
 #endif
 
