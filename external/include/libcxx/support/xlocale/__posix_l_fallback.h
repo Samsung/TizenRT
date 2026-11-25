@@ -33,9 +33,22 @@
 #ifndef _LIBCPP_SUPPORT_XLOCALE_POSIX_L_FALLBACK_H
 #define _LIBCPP_SUPPORT_XLOCALE_POSIX_L_FALLBACK_H
 
+/* NuttX 12.13.0's <wchar.h> defines wcscoll_l/wcsxfrm_l as convenience
+ * macros; the definitions below are parsed before those headers were
+ * reached, so peel the macros off first (TD-BUILD-02).
+ */
+
+#undef wcscoll_l
+#undef wcsxfrm_l
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#ifdef __INCLUDE_CTYPE_H
+/* NuttX 12.13.0 <ctype.h> already provides the char classification _l
+ * functions as inline definitions; keep duplicates out. (TD-BUILD-02) */
+#else
 
 inline _LIBCPP_ALWAYS_INLINE int isalnum_l(int c, locale_t) {
   return ::isalnum(c);
@@ -85,6 +98,13 @@ inline _LIBCPP_ALWAYS_INLINE int isxdigit_l(int c, locale_t) {
   return ::isxdigit(c);
 }
 
+#endif /* __INCLUDE_CTYPE_H (char classification) */
+
+#ifdef __INCLUDE_WTYPE_H
+/* NuttX 12.13.0 <wctype.h> provides the wide classification _l names as
+ * convenience macros; do not define functions with the same names. */
+#else
+
 inline _LIBCPP_ALWAYS_INLINE int iswalnum_l(wint_t c, locale_t) {
   return ::iswalnum(c);
 }
@@ -133,6 +153,12 @@ inline _LIBCPP_ALWAYS_INLINE int iswxdigit_l(wint_t c, locale_t) {
   return ::iswxdigit(c);
 }
 
+#endif /* __INCLUDE_WTYPE_H (wide classification) */
+
+#ifdef __INCLUDE_CTYPE_H
+/* toupper_l/tolower_l come from NuttX <ctype.h> */
+#else
+
 inline _LIBCPP_ALWAYS_INLINE int toupper_l(int c, locale_t) {
   return ::toupper(c);
 }
@@ -141,6 +167,12 @@ inline _LIBCPP_ALWAYS_INLINE int tolower_l(int c, locale_t) {
   return ::tolower(c);
 }
 
+#endif /* __INCLUDE_CTYPE_H (char conversion) */
+
+#ifdef __INCLUDE_WTYPE_H
+/* towupper_l/towlower_l come from NuttX <wctype.h> */
+#else
+
 inline _LIBCPP_ALWAYS_INLINE wint_t towupper_l(wint_t c, locale_t) {
   return ::towupper(c);
 }
@@ -148,6 +180,12 @@ inline _LIBCPP_ALWAYS_INLINE wint_t towupper_l(wint_t c, locale_t) {
 inline _LIBCPP_ALWAYS_INLINE wint_t towlower_l(wint_t c, locale_t) {
   return ::towlower(c);
 }
+
+#endif /* __INCLUDE_WTYPE_H (wide conversion) */
+
+#ifdef __INCLUDE_STRING_H
+/* strcoll_l/strxfrm_l come from NuttX <string.h> */
+#else
 
 inline _LIBCPP_ALWAYS_INLINE int strcoll_l(const char *s1, const char *s2,
                                            locale_t) {
@@ -159,11 +197,23 @@ inline _LIBCPP_ALWAYS_INLINE size_t strxfrm_l(char *dest, const char *src,
   return ::strxfrm(dest, src, n);
 }
 
+#endif /* __INCLUDE_STRING_H */
+
+#ifdef __INCLUDE_TIME_H
+/* strftime_l comes from NuttX <time.h> as a convenience macro */
+#else
+
 inline _LIBCPP_ALWAYS_INLINE size_t strftime_l(char *s, size_t max,
                                                const char *format,
                                                const struct tm *tm, locale_t) {
   return ::strftime(s, max, format, tm);
 }
+
+#endif /* __INCLUDE_TIME_H */
+
+#ifdef __INCLUDE_WCHAR_H
+/* wcscoll_l/wcsxfrm_l come from NuttX <wchar.h> as convenience macros */
+#else
 
 inline _LIBCPP_ALWAYS_INLINE int wcscoll_l(const wchar_t *ws1,
                                            const wchar_t *ws2, locale_t) {
@@ -174,6 +224,8 @@ inline _LIBCPP_ALWAYS_INLINE size_t wcsxfrm_l(wchar_t *dest, const wchar_t *src,
                                               size_t n, locale_t) {
   return ::wcsxfrm(dest, src, n);
 }
+
+#endif /* __INCLUDE_WCHAR_H */
 
 #ifdef __cplusplus
 }

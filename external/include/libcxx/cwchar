@@ -59,6 +59,13 @@
 
 #include <wchar.h>
 #include <stdlib.h>
+/* NuttX 12.13.0 keeps the wide-character classification helpers
+ * (iswalnum, wctype, towlower, ...) in <wctype.h>; this pre-sync header
+ * expected them from <wchar.h> the way the old tinyara wchar.h exported
+ * them, so pull the classification header in alongside it (TD-BUILD-02).
+ */
+
+#include <wctype.h>
 
 //***************************************************************************
 // Namespace

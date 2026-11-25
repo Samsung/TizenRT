@@ -33,6 +33,16 @@
 #ifndef _LIBCPP_SUPPORT_XLOCALE_STRTONUM_FALLBACK_H
 #define _LIBCPP_SUPPORT_XLOCALE_STRTONUM_FALLBACK_H
 
+/* NuttX 12.13.0's <wchar.h> defines these names as convenience macros
+ * (wcstold_l(s, e, l)); the four-argument definitions below are parsed
+ * before those headers were reached, so peel the macros off first
+ * (TD-BUILD-02).
+ */
+
+#undef wcstold_l
+#undef wcstoull_l
+#undef wcstoll_l
+
 #ifdef __cplusplus
 extern "C" {
 #endif
