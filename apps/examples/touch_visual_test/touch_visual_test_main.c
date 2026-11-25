@@ -30,7 +30,6 @@
 
 #include <tinyara/input/touchscreen.h>
 #include <tinyara/lcd/lcd_dev.h>
-#include <tinyara/rtc.h>
 
 #define LCD_DEV_PATH "/dev/lcd%d"
 
