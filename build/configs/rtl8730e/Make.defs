@@ -91,6 +91,9 @@ else
   MKDEP = $(TOPDIR)/tools/mkdeps$(HOSTEXEEXT)
   ARCHINCLUDES = -I. -isystem $(TOPDIR)/include -isystem $(TOPDIR)/../framework/include -isystem $(TOPDIR)/../external/include
   ARCHINCLUDES += -isystem $(TOPDIR)/net/lwip/src/include
+  # TizenRT legacy board/arch code (a32_pm.S etc.) includes the per-arch
+  # header directory that NuttX 8.x exported and 12.x dropped (TD-BUILD-02)
+  ARCHINCLUDES += -I$(TOPDIR)/arch/arm/include/armv7-a
   ARCHXXINCLUDES = -I. -isystem $(TOPDIR)/include -isystem $(TOPDIR)/../external/include -isystem $(TOPDIR)/../framework/include
   ARCHXXINCLUDES += -isystem $(TOPDIR)/net/lwip/src/include -isystem $(TOPDIR)/../external/include/libcxx
   ARCHSCRIPT = -T$(TOPDIR)/../build/configs/$(CONFIG_ARCH_BOARD)/scripts/$(LDSCRIPT)
