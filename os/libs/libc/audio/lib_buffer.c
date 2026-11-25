@@ -53,6 +53,7 @@
 #include <debug.h>
 
 #include <tinyara/audio/audio.h>
+#include <semaphore.h>
 #include <tinyara/usb/audio.h>
 
 #include "libc.h"
@@ -78,17 +79,17 @@ int apb_alloc(FAR struct audio_buf_desc_s *bufdesc)
 	int                 ret;
 	struct ap_buffer_s  *apb;
 
-	DEBUGASSERT(bufdesc->u.pbuffer != NULL);
+	DEBUGASSERT(bufdesc->u.ppBuffer != NULL);
 
 	/* Perform a user mode allocation */
 
 	bufsize = sizeof(struct ap_buffer_s) + bufdesc->numbytes;
 	apb = lib_umalloc(bufsize);
-	*bufdesc->u.pbuffer = apb;
+	*bufdesc->u.ppBuffer = apb;
 
 	/* Test if the allocation was successful or not */
 
-	if (*bufdesc->u.pbuffer == NULL) {
+	if (*bufdesc->u.ppBuffer == NULL) {
 		ret = -ENOMEM;
 	} else {
 		/* Populate the buffer contents */
@@ -99,12 +100,11 @@ int apb_alloc(FAR struct audio_buf_desc_s *bufdesc)
 		apb->nmaxbytes  = bufdesc->numbytes;
 		apb->nbytes     = 0;
 		apb->flags      = 0;
-		apb->samp       = (FAR uint8_t *)(apb + 1);
 #ifdef CONFIG_AUDIO_MULTI_SESSION
 		apb->session    = bufdesc->session;
 #endif
 
-		nxmutex_init(&apb->lock);
+		sem_init(&apb->sem, 0, 0);
 		ret = sizeof(struct audio_buf_desc_s);
 	}
 
@@ -124,13 +124,13 @@ void apb_free(FAR struct ap_buffer_s *apb)
 
 	/* Perform a reference count decrement and possibly release the memory */
 
-	nxmutex_lock(&apb->lock);
+	sem_wait(&apb->sem);
 	refcount = apb->crefs--;
-	nxmutex_unlock(&apb->lock);
+	sem_post(&apb->sem);
 
 	if (refcount <= 1) {
 		audinfo("Freeing %p\n", apb);
-		nxmutex_destroy(&apb->lock);
+		sem_destroy(&apb->sem);
 		lib_ufree(apb);
 	}
 }
@@ -148,9 +148,9 @@ void apb_reference(FAR struct ap_buffer_s *apb)
 {
 	/* Do we need any thread protection here?  Almost certainly... */
 
-	nxmutex_lock(&apb->lock);
+	sem_wait(&apb->sem);
 	apb->crefs++;
-	nxmutex_unlock(&apb->lock);
+	sem_post(&apb->sem);
 }
 
 #endif /* CONFIG_AUDIO */

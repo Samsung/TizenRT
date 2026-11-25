@@ -153,9 +153,11 @@ $(LIBRARIES_DIR)$(DELIM)libuarch$(LIBEXT): $(ARCH_SRC)$(DELIM)libuarch$(LIBEXT)
 
 libxx$(DELIM)libcxx$(LIBEXT): context
 	$(Q) $(MAKE) $(JOBS) -C $(LIB_DIR)$(DELIM)libxx TOPDIR="$(TOPDIR)" libcxx$(LIBEXT) KERNEL=n
-ifeq ($(CONFIG_LIBCXX),y)
-	$(Q) $(MAKE) $(JOBS) -C $(EXTDIR)$(DELIM)libcxx TOPDIR="$(TOPDIR)" all KERNEL=n
-endif
+# CONFIG_LIBCXX now selects the libs/libxx libcxx port (versioned tarball,
+# its headers linked into os/include/libcxx).  The pre-sync flow also
+# compiled the legacy external/libcxx .cxx port on top of it; that sources
+# the stale external/include/libcxx headers and is superseded by the port,
+# so the extra build is gone.
 
 $(LIBRARIES_DIR)$(DELIM)libcxx$(LIBEXT): libxx$(DELIM)libcxx$(LIBEXT)
 	$(Q) install $(LIB_DIR)$(DELIM)libxx$(DELIM)libcxx$(LIBEXT) $(LIBRARIES_DIR)$(DELIM)libcxx$(LIBEXT)
