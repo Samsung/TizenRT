@@ -78,6 +78,13 @@
  * Public Data
  ****************************************************************************/
 
+typedef char csvparm_t[MAX_PARMSIZE];
+
+extern bool      g_debug;
+extern char      g_line[LINESIZE + 1];
+extern csvparm_t g_parm[MAX_FIELDS];
+extern int       g_lineno;
+
 /****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/
