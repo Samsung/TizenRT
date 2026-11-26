@@ -762,7 +762,12 @@ static int amebad_i2c_isr_process(struct amebad_i2c_priv_s *priv)
 
 	struct i2c_msg_s *w_msgv = priv->msgv;
 #ifdef CONFIG_I2C_WRITEREAD
-	struct i2c_msg_s *r_msgv = ++priv->msgv;
+	/* The second message only exists for writeread transfers. read()/write()
+	 * go through amebad_i2c_process() with a single-element message array, so
+	 * walking to msgv[1] here would read past the end of that array.  For a
+	 * single-message read() the read descriptor is msgv[0] itself.
+	 */
+	struct i2c_msg_s *r_msgv = (priv->msgc >= 2) ? (priv->msgv + 1) : w_msgv;
 	uint8_t read_restart;
 	uint8_t write_restart;
 
