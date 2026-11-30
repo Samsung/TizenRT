@@ -53,6 +53,47 @@
 
 #include "sched/sched.h"
 
+#if CONFIG_STACKCHECK_MARGIN > 0
+/* The margin-window verdict walks the window in whole scan words, and a
+ * window of a single word (margin 4) never reports an overflow.  Keep the
+ * exact-match verdict reachable by pinning the Kconfig value at compile
+ * time: greater than 4 and a multiple of the 4-byte scan word.
+ */
+
+static_assert(CONFIG_STACKCHECK_MARGIN > 4 &&
+              (CONFIG_STACKCHECK_MARGIN % 4) == 0,
+              "CONFIG_STACKCHECK_MARGIN must be greater than 4 and a multiple of the 4-byte scan word");
+#endif
+
+/****************************************************************************
+ * Private Functions
+ ****************************************************************************/
+
+/****************************************************************************
+ * Name: nxsched_reportstackoverflow
+ *
+ * Description:
+ *   Name the offending task before the verdict, mirroring the legacy
+ *   checker's banner, then panic.  Never returns.  lldbg_noarg()
+ *   bypasses the syslog locking: the check runs in the context-switch
+ *   path with scheduling locked.
+ *
+ * Input Parameters:
+ *   tcb - Pointer to the TCB of the thread that overflowed its stack.
+ *
+ ****************************************************************************/
+
+static void nxsched_reportstackoverflow(FAR struct tcb_s *tcb)
+{
+	lldbg_noarg("\n###############    STACK OVERFLOW at pid %d ", tcb->pid);
+#if CONFIG_TASK_NAME_SIZE > 0
+	lldbg_noarg("(%s) ", tcb->name);
+#endif
+	lldbg_noarg("###################\n");
+
+	PANIC();
+}
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -70,8 +111,12 @@
  *       remain within the allocated stack region [base, top].
  *
  *   - CONFIG_STACKCHECK_MARGIN > 0:
- *       Perform an architecture-specific check with a safety margin.
- *       The stack must not extend beyond the reserved margin area.
+ *       Perform a margin check.  The coloration scan is bounded to the
+ *       CONFIG_STACKCHECK_MARGIN bytes at the very bottom of the stack,
+ *       and reports the bytes used inside that margin.  The stack has
+ *       overflowed only when the bottom guard word itself is destroyed
+ *       (the whole margin consumed); deep usage into the margin is
+ *       tolerated.
  *
  *   - CONFIG_STACKCHECK_MARGIN < 0:
  *       Stack checking is disabled at build time.  In this case, calls to
@@ -81,8 +126,9 @@
  *   tcb - Pointer to the TCB of the thread to be checked.
  *
  * Returned Value:
- *   None.  The function will trigger a DEBUGASSERT if a stack overflow
- *   condition is detected.
+ *   None.  The function panics if a stack overflow condition is
+ *   detected; the verdict (board reset or task abort) follows the
+ *   CONFIG_BOARD_RESET_ON_ASSERT policy.
  *
  ****************************************************************************/
 
@@ -98,30 +144,34 @@ void nxsched_checkstackoverflow(FAR struct tcb_s *tcb)
 		uintptr_t top = (uintptr_t)tcb->stack_base_ptr + tcb->adj_stack_size;
 		uintptr_t bot = (uintptr_t)tcb->stack_base_ptr;
 
-		DEBUGASSERT(sp > bot && sp <= top);
+		if (sp <= bot || sp > top) {
+			nxsched_reportstackoverflow(tcb);
+		}
 	}
 
 #elif defined(CONFIG_STACK_COLORATION) && (CONFIG_STACKCHECK_MARGIN > 0)
 	/* Margin-based stack check:
-	 * Allow some reserved margin area before reporting overflow.
+	 *
+	 * Scan only the CONFIG_STACKCHECK_MARGIN bytes at the very bottom of
+	 * the stack.  The coloration watermark reports the bytes used inside
+	 * that margin:
+	 *
+	 *   0                  margin untouched (bottom guard intact)
+	 *   0 < used < MARGIN  deep usage into the margin (reserved band)
+	 *   used == MARGIN     the bottom guard word itself is destroyed
+	 *
+	 * MARGIN is word-granular: the scan reads whole 32-bit words, a
+	 * margin of 4 never reports, and a margin that is not a multiple
+	 * of 4 can never report overflow - all enforced at compile time by
+	 * the static_assert above.  The armed configurations use 8.
+	 *
+	 * Deep-but-legal usage leaves the bottom word intact and is not
+	 * reported.
 	 */
 
-	size_t used = up_check_tcbstack(tcb, CONFIG_STACKCHECK_MARGIN);
-
-	if (used > 0) {
-		/* Name the offender before the verdict, mirroring the
-		 * legacy checker's banner.  lldbg_noarg() bypasses the
-		 * syslog locking: the check runs with scheduling locked.
-		 */
-
-		lldbg_noarg("\n###############    STACK OVERFLOW at pid %d ",
-		            tcb->pid);
-#if CONFIG_TASK_NAME_SIZE > 0
-		lldbg_noarg("(%s) ", tcb->name);
-#endif
-		lldbg_noarg("###################\n");
+	if (up_check_tcbstack(tcb, CONFIG_STACKCHECK_MARGIN) ==
+	    (size_t)CONFIG_STACKCHECK_MARGIN) {
+		nxsched_reportstackoverflow(tcb);
 	}
-
-	DEBUGASSERT(used == 0);
 #endif
 }
