@@ -45,6 +45,7 @@
 
 #include <time.h>
 #include <assert.h>
+#include <debug.h>
 
 #include <tinyara/arch.h>
 #include <tinyara/sched.h>
@@ -105,6 +106,22 @@ void nxsched_checkstackoverflow(FAR struct tcb_s *tcb)
 	 * Allow some reserved margin area before reporting overflow.
 	 */
 
-	DEBUGASSERT(up_check_tcbstack(tcb, CONFIG_STACKCHECK_MARGIN) == 0);
+	size_t used = up_check_tcbstack(tcb, CONFIG_STACKCHECK_MARGIN);
+
+	if (used > 0) {
+		/* Name the offender before the verdict, mirroring the
+		 * legacy checker's banner.  lldbg_noarg() bypasses the
+		 * syslog locking: the check runs with scheduling locked.
+		 */
+
+		lldbg_noarg("\n###############    STACK OVERFLOW at pid %d ",
+		            tcb->pid);
+#if CONFIG_TASK_NAME_SIZE > 0
+		lldbg_noarg("(%s) ", tcb->name);
+#endif
+		lldbg_noarg("###################\n");
+	}
+
+	DEBUGASSERT(used == 0);
 #endif
 }
