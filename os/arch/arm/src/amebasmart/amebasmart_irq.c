@@ -172,6 +172,12 @@ void up_irqinitialize(void)
 
 #ifndef CONFIG_SUPPRESS_INTERRUPTS
 
+  /* Color the interrupt stacks so that later stack usage/overflow checks
+   * and stack usage reporting work (same as qemu_irq.c and other chips).
+   */
+
+  arm_color_intstack();
+
   /* And finally, enable interrupts */
 
   up_irq_enable();
