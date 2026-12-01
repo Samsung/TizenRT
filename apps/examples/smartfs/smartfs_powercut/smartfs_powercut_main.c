@@ -62,6 +62,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <tinyara/crc16.h>
+#include <tinyara/crc32.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 
@@ -134,7 +135,6 @@ static int write_random_data_file(int fd, size_t bufsize)
 {
 	int ret;
 	int data_len = bufsize - sizeof(g_buf.crc);
-
 	for (int i = 0; i < TEST_WRITECOUNT; i++) {
 		memset(g_buf.data, 0xff, data_len);
 		make_random_chars(g_buf.data, data_len);
@@ -352,6 +352,9 @@ static int init_main_system_file(char *path, ssize_t bufsize, file_type_t type)
 	system_file sfile, sfile_sample;
 	bool is_exist, is_crc_correct;
 
+	memset(&sfile, 0, sizeof(system_file));
+	memset(&sfile_sample, 0, sizeof(system_file));
+
 	if (system_file_is_exist(path, &is_exist, &file_size) == SYSTEM_SUCCESS) {
 		if (!is_exist) {
 			goto create_system_file;
@@ -417,10 +420,12 @@ error_with_2:
 	if (system_file_close(&sfile_sample) != SYSTEM_SUCCESS) {
 		ret = ERROR;
 	}
+	sfile_sample.fp = NULL;
 error_with_1:
 	if (system_file_close(&sfile) != SYSTEM_SUCCESS) {
 		ret = ERROR;
 	}
+	sfile.fp = NULL;
 	return ret;
 }
 
@@ -826,12 +831,12 @@ int init_test_file(void)
 
 	ret = init_main_system_file(TEST_SYSTEM_FILE_SMALL, TEST_SYSTEM_FILE_SIZE, FILE_TYPE_TEXT);
 	if (ret != OK) {
-		printf("Unable to create sample teext file for testing, ret : %d\n", ret);
+		printf("Unable to create main file for testing, ret : %d\n", ret);
 		return ERROR;
 	}
 	ret = init_main_system_file(TEST_SYSTEM_FILE_RANDOM, TEST_SYSTEM_FILE_SIZE, FILE_TYPE_RANDOM);
 	if (ret != OK) {
-		printf("Unable to create sample teext file for testing, ret : %d\n", ret);
+		printf("Unable to create main system random teext file for testing, ret : %d\n", ret);
 		return ERROR;
 	}
 
@@ -892,8 +897,8 @@ static int do_system_file_test(char *src, int bufsize, file_type_t type) {
 	int ret = OK;
 	system_file sfile, sfile_sample;
 	bool is_crc_correct;
-	int crc_val;
-	
+	int crc_val,length;
+
 	if (type == FILE_TYPE_TEXT) {
 		if (system_file_open(&sfile_sample, TEST_SYSTEM_FILE_SAMPLE, "r") != SYSTEM_SUCCESS) {
 			printf("system_file_open failed for system file : %s\n", src);
@@ -911,7 +916,8 @@ static int do_system_file_test(char *src, int bufsize, file_type_t type) {
 			return ERROR;
 		}
 
-		crc_val = crc32(g_sfile_buf);
+		length = sizeof(g_sfile_buf) / sizeof(g_sfile_buf[0]);
+		crc_val = crc32(g_sfile_buf,length);
 
 		if (system_file_open(&sfile, src, "r") != SYSTEM_SUCCESS) {
 			printf("system_file_open failed for system file : %s\n", src);
@@ -928,7 +934,10 @@ static int do_system_file_test(char *src, int bufsize, file_type_t type) {
 			return ERROR;
 		}
 
-		if (crc_val != crc32(g_sfile_buf)) {
+		length = sizeof(g_sfile_buf) / sizeof(g_sfile_buf[0]);
+		crc_val = crc32(g_sfile_buf,length);
+
+		if (crc_val != crc32(g_sfile_buf,length)) {
 			printf("Verification failed for system file : %s\n", src);
 			return ERROR;
 		}
