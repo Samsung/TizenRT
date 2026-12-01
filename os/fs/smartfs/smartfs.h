@@ -296,7 +296,8 @@ struct smartfs_chain_header_s {
 	uint8_t           used[2];       /* Number of bytes used in this sector */
 };
 #endif
-
+#define SMARTFS_AVAIL_DATABYTES(f) \
+	((f)->fs_llformat.availbytes - sizeof(struct smartfs_chain_header_s))
 /* This structure describes the state of one open file.  This structure
  * is protected by the volume semaphore.
  */
@@ -339,6 +340,9 @@ struct smartfs_mountpt_s {
 	FAR char                     *fs_rwbuffer;   /* Read/Write working buffer */
 	FAR char                     *fs_workbuffer; /* Working buffer */
 	uint8_t                       fs_rootsector; /* Root directory sector num */
+#ifdef CONFIG_SMARTFS_ENTRY_TIMESTAMP
+	uint32_t                      entry_seq;     /* Entry sequence counter used as timestamp */
+#endif
 };
 
 /****************************************************************************
@@ -386,6 +390,15 @@ int smartfs_shrinkfile(FAR struct smartfs_mountpt_s *fs,
 
 int smartfs_extendfile(FAR struct smartfs_mountpt_s *fs,
         FAR struct smartfs_ofile_s *sf, off_t length);
+
+void smartfs_setbuffer(FAR struct smart_read_write_s *rw,
+        uint16_t logsector, uint16_t offset, uint16_t count,
+        FAR uint8_t *buffer);
+
+int smartfs_invalidateentry(FAR struct smartfs_mountpt_s *fs,
+        uint16_t parentdirsector, uint16_t offset);
+
+int smartfs_sector_recovery(FAR struct smartfs_mountpt_s *fs);
 
 uint16_t smartfs_rdle16(FAR const void *val);
 

@@ -56,6 +56,7 @@
 #include <tinyara/kmalloc.h>
 #include <tinyara/fs/fs.h>
 #include <tinyara/fs/ioctl.h>
+#include <tinyara/queue.h>
 
 #include "smartfs.h"
 #include "fs_heap.h"
@@ -65,6 +66,47 @@
  ****************************************************************************/
 
 #define WORKBUFFER_SIZE 256
+
+/* ENTRY_VALID: entry slot is in use (EMPTY bit in non-erase state) and
+ * active (ACTIVE bit in erase state).  Ported from legacy smartfs_utils.
+ */
+
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+#define ENTRY_VALID(e)  ((smartfs_rdle16(&(e)->flags) & SMARTFS_DIRENT_EMPTY) != \
+		(SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_EMPTY)) && \
+		((smartfs_rdle16(&(e)->flags) & SMARTFS_DIRENT_ACTIVE) == \
+		(SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_ACTIVE))
+#else
+#define ENTRY_VALID(e)  (((e)->flags & SMARTFS_DIRENT_EMPTY) != \
+		(SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_EMPTY)) && \
+		(((e)->flags & SMARTFS_DIRENT_ACTIVE) == \
+		(SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_ACTIVE))
+#endif
+
+/* Logical sector map bits used by the power-loss recovery (legacy) */
+
+#define SET_TO_REMAIN(v, n)    v[n >> 3] |= (1 << (7 - (n % 8)))
+#define SET_TO_USED(v, n)      v[n >> 3] &= ~(1 << (7 - (n % 8)))
+#define IS_SECTOR_REMAIN(v, n) v[n >> 3] & (1 << (7 - (n % 8)))
+
+/****************************************************************************
+ * Private Types
+ ****************************************************************************/
+
+struct sector_entry_queue_s {
+	struct sector_entry_queue_s *flink;
+	uint8_t type;                 /* File or Directory */
+	uint16_t logsector;           /* Logical sector number */
+	uint16_t parentsector;        /* Logical sector which is chained with this */
+	uint16_t parentoffset;        /* Offset of parent entry in parent sector */
+	uint32_t time;                /* Timestamp of entry */
+};
+
+struct sector_recover_info_s {
+	uint16_t totalsector;
+	uint16_t isolatedsector;
+	uint16_t cleanedentries;
+};
 
 /****************************************************************************
  * Private Data
@@ -163,6 +205,24 @@ void smartfs_wrle32(uint8_t *dest, uint32_t val)
 
 	smartfs_wrle16(dest, (uint16_t)(val & 0xffff));
 	smartfs_wrle16(dest + 2, (uint16_t)(val >> 16));
+}
+
+/****************************************************************************
+ * Name: smartfs_setbuffer
+ *
+ * Description: Set up a smart_read_write_s structure for an FS_IOCTL
+ *   BIOC_READSECT/BIOC_WRITESECT operation (ported from legacy).
+ *
+ ****************************************************************************/
+
+void smartfs_setbuffer(FAR struct smart_read_write_s *rw, uint16_t logsector,
+                       uint16_t offset, uint16_t count,
+                       FAR uint8_t *buffer)
+{
+	rw->logsector = logsector;
+	rw->offset = offset;
+	rw->count = count;
+	rw->buffer = buffer;
 }
 
 /****************************************************************************
@@ -288,6 +348,9 @@ int smartfs_mount(FAR struct smartfs_mountpt_s *fs, bool writeable)
 	/* We did it! */
 
 	fs->fs_mounted = true;
+#ifdef CONFIG_SMARTFS_ENTRY_TIMESTAMP
+	fs->entry_seq = 0;
+#endif
 
 	finfo("SMARTFS:\n");
 	finfo("\t    Sector size:     %d\n", fs->fs_llformat.sectorsize);
@@ -983,10 +1046,18 @@ int smartfs_createentry(FAR struct smartfs_mountpt_s *fs,
 
 #ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
 	smartfs_wrle16(&entry->firstsector, nextsector);
-	smartfs_wrle16(&entry->utc, time(NULL));
+#ifdef CONFIG_SMARTFS_ENTRY_TIMESTAMP
+	smartfs_wrle32(&entry->utc, fs->entry_seq++);
+#else
+	smartfs_wrle32(&entry->utc, time(NULL));
+#endif
 #else
 	entry->firstsector = nextsector;
+#ifdef CONFIG_SMARTFS_ENTRY_TIMESTAMP
+	entry->utc = fs->entry_seq++;
+#else
 	entry->utc = time(NULL);
+#endif
 #endif
 	memset(entry->name, 0, fs->fs_llformat.namesize);
 	strlcpy(entry->name, filename, fs->fs_llformat.namesize);
@@ -1040,11 +1111,74 @@ errout:
 }
 
 /****************************************************************************
+ * Name: smartfs_invalidateentry
+ *
+ * Description: Marks the entry at parentdirsector/offset as inactive by
+ *   updating its flags.  Ported from legacy smartfs_utils.
+ *
+ * Returned Value:
+ *   OK on successfully invalidating the entry, appropriate error code
+ *   otherwise.
+ *
+ ****************************************************************************/
+
+int smartfs_invalidateentry(FAR struct smartfs_mountpt_s *fs,
+                            uint16_t parentdirsector, uint16_t offset)
+{
+	int ret;
+	struct smart_read_write_s readwrite;
+	FAR uint8_t *entry_flags;
+
+	smartfs_setbuffer(&readwrite, parentdirsector, offset, sizeof(uint16_t),
+	                  (FAR uint8_t *)fs->fs_rwbuffer);
+	ret = FS_IOCTL(fs, BIOC_READSECT, (unsigned long)&readwrite);
+	if (ret < 0) {
+		ferr("ERROR: Error reading sector %d, ret : %d\n",
+		     readwrite.logsector, ret);
+		return ret;
+	}
+
+	entry_flags = (FAR uint8_t *)&fs->fs_rwbuffer[0];
+#if CONFIG_SMARTFS_ERASEDSTATE == 0xFF
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+	smartfs_wrle16(entry_flags,
+	               smartfs_rdle16(entry_flags) & ~SMARTFS_DIRENT_ACTIVE);
+#else
+	*entry_flags &= ~SMARTFS_DIRENT_ACTIVE;
+#endif
+#else
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+	smartfs_wrle16(entry_flags,
+	               smartfs_rdle16(entry_flags) | SMARTFS_DIRENT_ACTIVE);
+#else
+	*entry_flags |= SMARTFS_DIRENT_ACTIVE;
+#endif
+#endif
+
+	/* Now write the updated flags back to the device */
+
+	smartfs_setbuffer(&readwrite, parentdirsector, offset, sizeof(uint16_t),
+	                  (FAR uint8_t *)&fs->fs_rwbuffer[0]);
+	ret = FS_IOCTL(fs, BIOC_WRITESECT, (unsigned long)&readwrite);
+	if (ret < 0) {
+		ferr("ERROR: Error writing flag bytes for sector %d, ret : %d\n",
+		     readwrite.logsector, ret);
+		return ret;
+	}
+
+	return ret;
+}
+
+/****************************************************************************
  * Name: smartfs_deleteentry
  *
  * Description: Deletes an entry from the filesystem (file or dir) by
- *              freeing all the entry's sectors and then marking it inactive
- *              in it's parent's directory sector.  For a directory, it
+ *              marking it inactive (or releasing its directory sector)
+ *              and then freeing all the entry's data sectors LAST.  If
+ *              power is lost during this operation the entry is already
+ *              inactive (or its directory sector is gone), so the file is
+ *              either fully intact or already unreachable - never a live
+ *              entry referencing released sectors.  For a directory, it
  *              does not validate the directory is empty, nor does it do
  *              a recursive delete.
  *
@@ -1059,47 +1193,25 @@ int smartfs_deleteentry(FAR struct smartfs_mountpt_s *fs,
 	uint16_t count;
 	uint16_t entrysize;
 	uint16_t offset;
+	bool inactive_entry = true;
 	FAR struct smartfs_entry_header_s *direntry;
-	FAR  struct smartfs_chain_header_s *header;
+	FAR struct smartfs_chain_header_s *header;
 	struct smart_read_write_s readwrite;
 
-	/* Okay, delete the file.  Loop through each sector and release them
-	 *
-	 * TODO:  We really should walk the list backward to avoid lost
-	 *        sectors in the event we lose power. However this requires
-	 *        allocating a buffer to build the sector list since we don't
-	 *        store a doubly-linked list of sectors on the device.  We
-	 *        could test if the sector data buffer is big enough and
-	 *        just use that, and only allocate a new buffer if the
-	 *        sector buffer isn't big enough.  Do do this, however, we
-	 *        need to change the code below as it is using the a few
-	 *        bytes of the buffer to read in header info.
+	/* Our policy is that integrity entry & chaining.
+	 * If Isolated sector created but entry or chain is safe, we can handle it
+	 * through the fs_recover.
+	 * So We will always process regarding entry & chain first when delete
+	 * entry.  The file data sectors are freed LAST: if power is lost during
+	 * this operation the entry is already inactive (or its directory sector
+	 * is gone), so the file is either fully intact or already unreachable -
+	 * never a live entry referencing released sectors.
 	 */
 
-	nextsector = entry->firstsector;
+	/* First read the directory sector holding the entry.  Its content stays
+	 * in fs_rwbuffer for the in-place deactivation below. */
+
 	header = (FAR struct smartfs_chain_header_s *)fs->fs_rwbuffer;
-	readwrite.offset = 0;
-	readwrite.count = sizeof(struct smartfs_chain_header_s);
-	readwrite.buffer = (uint8_t *)fs->fs_rwbuffer;
-	while (nextsector != SMARTFS_ERASEDSTATE_16BIT) {
-		/* Read the next sector into our buffer */
-
-		sector = nextsector;
-		readwrite.logsector = sector;
-		ret = FS_IOCTL(fs, BIOC_READSECT, (unsigned long)&readwrite);
-		if (ret < 0) {
-			ferr("ERROR: Error reading sector %d\n", nextsector);
-			break;
-		}
-
-		/* Release this sector */
-
-		nextsector = SMARTFS_NEXTSECTOR(header);
-		ret = FS_IOCTL(fs, BIOC_FREESECT, sector);
-	}
-
-	/* Remove the entry from the directory tree */
-
 	readwrite.logsector = entry->dsector;
 	readwrite.offset = 0;
 	readwrite.count = fs->fs_llformat.availbytes;
@@ -1108,46 +1220,13 @@ int smartfs_deleteentry(FAR struct smartfs_mountpt_s *fs,
 	if (ret < 0) {
 		ferr("ERROR: Error reading directory info at sector %d\n",
 		     entry->dsector);
-		goto errout;
+		return ret;
 	}
-
-	/* Mark this entry as inactive */
-
-	direntry = (struct smartfs_entry_header_s *)
-	  &fs->fs_rwbuffer[entry->doffset];
-#if CONFIG_SMARTFS_ERASEDSTATE == 0xff
-#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
-	smartfs_wrle16(&direntry->flags,
-	               smartfs_rdle16(&direntry->flags) & ~SMARTFS_DIRENT_ACTIVE);
-#else
-	direntry->flags &= ~SMARTFS_DIRENT_ACTIVE;
-#endif
-#else   /* CONFIG_SMARTFS_ERASEDSTATE == 0xff */
-#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
-	smartfs_wrle16(&direntry->flags,
-	               smartfs_rdle16(&direntry->flags) | SMARTFS_DIRENT_ACTIVE);
-#else
-	direntry->flags |= SMARTFS_DIRENT_ACTIVE;
-#endif
-#endif /* CONFIG_SMARTFS_ERASEDSTATE == 0xff */
-
-	/* Write the updated flags back to the sector */
-
-	readwrite.offset = entry->doffset;
-	readwrite.count = sizeof(uint16_t);
-	readwrite.buffer = (uint8_t *)&direntry->flags;
-	ret = FS_IOCTL(fs, BIOC_WRITESECT, (unsigned long)&readwrite);
-	if (ret < 0) {
-		ferr("ERROR: Error marking entry inactive at sector %d\n",
-		     entry->dsector);
-		goto errout;
-	}
-
-	/* Test if any entries in this sector are being used */
 
 	if ((entry->dsector != fs->fs_rootsector) &&
 	    (entry->dsector != entry->dfirst)) {
-		/* Scan the sector and count used entries */
+		/* Test if the entry is the only used entry in this directory
+		 * sector */
 
 		count = 0;
 		offset = sizeof(struct smartfs_chain_header_s);
@@ -1156,23 +1235,15 @@ int smartfs_deleteentry(FAR struct smartfs_mountpt_s *fs,
 		while (offset + entrysize < fs->fs_llformat.availbytes) {
 			/* Test the next entry */
 
-			direntry = (struct smartfs_entry_header_s *)
+			direntry = (FAR struct smartfs_entry_header_s *)
 			  &fs->fs_rwbuffer[offset];
-#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
-			if (((smartfs_rdle16(&direntry->flags) & SMARTFS_DIRENT_EMPTY) !=
-			    (SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_EMPTY)) &&
-			    ((smartfs_rdle16(&direntry->flags) & SMARTFS_DIRENT_ACTIVE) ==
-			    (SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_ACTIVE)))
-#else
-			if (((direntry->flags & SMARTFS_DIRENT_EMPTY) !=
-			    (SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_EMPTY)) &&
-			    ((direntry->flags & SMARTFS_DIRENT_ACTIVE) ==
-			    (SMARTFS_ERASEDSTATE_16BIT & SMARTFS_DIRENT_ACTIVE)))
-#endif
-			{
+			if (ENTRY_VALID(direntry)) {
 				/* Count this entry */
 
 				count++;
+				if (count == 2) {
+					break;
+				}
 			}
 
 			/* Advance to next entry */
@@ -1180,21 +1251,16 @@ int smartfs_deleteentry(FAR struct smartfs_mountpt_s *fs,
 			offset += entrysize;
 		}
 
-		/* Test if the count it zero.
-		 * If it is, then we will release the sector
-		 */
+		if (count == 1) {
+			/* We are the only entry in this directory sector.  Release
+			 * the whole sector: first unchain it from the directory
+			 * chain. */
 
-		if (count == 0) {
-			/* Okay, to release the sector, we must find the sector that we
-			 * are chained to and remove ourselves from the chain.  First
-			 * save our nextsector value so we can "unchain" ourselves.
-			 */
-
+			inactive_entry = false;
 			nextsector = SMARTFS_NEXTSECTOR(header);
 
 			/* Now loop through the dir sectors to find ourselves in the
-			 * chain
-			 */
+			 * chain */
 
 			sector = entry->dfirst;
 			readwrite.offset = 0;
@@ -1204,29 +1270,33 @@ int smartfs_deleteentry(FAR struct smartfs_mountpt_s *fs,
 				/* Read the header for the next sector */
 
 				readwrite.logsector = sector;
-				ret = FS_IOCTL(fs, BIOC_READSECT, (unsigned long)&readwrite);
+				ret = FS_IOCTL(fs, BIOC_READSECT,
+				               (unsigned long)&readwrite);
 				if (ret < 0) {
-					ferr("ERROR: Error reading sector %d\n", nextsector);
-					break;
+					ferr("ERROR: Error reading sector %d\n",
+					     sector);
+					return ret;
 				}
 
 				/* Test if this sector "points" to us */
 
 				if (SMARTFS_NEXTSECTOR(header) == entry->dsector) {
-					/* We found ourselves in the chain.  Update the chain. */
+					/* We found ourselves in the chain.  Update the
+					 * chain. */
 
 					SMARTFS_SET_NEXTSECTOR(header, nextsector);
-					readwrite.offset = offsetof(struct smartfs_chain_header_s,
-					                            nextsector);
-					readwrite.count  = sizeof(uint16_t);
+					readwrite.offset =
+						offsetof(struct smartfs_chain_header_s,
+						         nextsector);
+					readwrite.count = sizeof(uint16_t);
 					readwrite.buffer = header->nextsector;
 
 					ret = FS_IOCTL(fs, BIOC_WRITESECT,
 					               (unsigned long)&readwrite);
 					if (ret < 0) {
-						ferr("ERROR: Error unchaining sector (%d)\n",
-						      nextsector);
-						goto errout;
+						ferr("ERROR: Error unchaining sector %d\n",
+						     sector);
+						return ret;
 					}
 
 					/* Now release our sector */
@@ -1235,8 +1305,8 @@ int smartfs_deleteentry(FAR struct smartfs_mountpt_s *fs,
 					               (unsigned long)entry->dsector);
 					if (ret < 0) {
 						ferr("ERROR: Error freeing sector %d\n",
-						      entry->dsector);
-						goto errout;
+						     entry->dsector);
+						return ret;
 					}
 
 					/* Break out of the loop, we are done! */
@@ -1251,10 +1321,74 @@ int smartfs_deleteentry(FAR struct smartfs_mountpt_s *fs,
 		}
 	}
 
-	ret = OK;
 
-errout:
-	return ret;
+
+	if (inactive_entry) {
+		/* Mark this entry as inactive */
+
+		direntry = (FAR struct smartfs_entry_header_s *)
+		  &fs->fs_rwbuffer[entry->doffset];
+#if CONFIG_SMARTFS_ERASEDSTATE == 0xff
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+		smartfs_wrle16(&direntry->flags,
+		               smartfs_rdle16(&direntry->flags) &
+		               ~SMARTFS_DIRENT_ACTIVE);
+#else
+		direntry->flags &= ~SMARTFS_DIRENT_ACTIVE;
+#endif
+#else   /* CONFIG_SMARTFS_ERASEDSTATE == 0xff */
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+		smartfs_wrle16(&direntry->flags,
+		               smartfs_rdle16(&direntry->flags) |
+		               SMARTFS_DIRENT_ACTIVE);
+#else
+		direntry->flags |= SMARTFS_DIRENT_ACTIVE;
+#endif
+#endif /* CONFIG_SMARTFS_ERASEDSTATE == 0xff */
+
+		/* Write the updated flags back to the sector */
+
+		readwrite.logsector = entry->dsector;
+		readwrite.offset = entry->doffset;
+		readwrite.count = sizeof(uint16_t);
+		readwrite.buffer = (uint8_t *)&direntry->flags;
+		ret = FS_IOCTL(fs, BIOC_WRITESECT, (unsigned long)&readwrite);
+		if (ret < 0) {
+			ferr("ERROR: Error marking entry inactive at sector %d\n",
+			     entry->dsector);
+			return ret;
+		}
+	}
+
+	/* Now free chained sectors from the target entry (LAST - crash safe).
+	 * Every BIOC_FREESECT return value is checked. */
+
+	nextsector = entry->firstsector;
+	readwrite.offset = 0;
+	readwrite.count = sizeof(struct smartfs_chain_header_s);
+	readwrite.buffer = (uint8_t *)fs->fs_rwbuffer;
+	while (nextsector != SMARTFS_ERASEDSTATE_16BIT) {
+		/* Read the next sector into our buffer */
+
+		sector = nextsector;
+		readwrite.logsector = sector;
+		ret = FS_IOCTL(fs, BIOC_READSECT, (unsigned long)&readwrite);
+		if (ret < 0) {
+			ferr("ERROR: Error reading sector %d\n", sector);
+			return ret;
+		}
+
+		/* Release this sector */
+
+		nextsector = SMARTFS_NEXTSECTOR(header);
+		ret = FS_IOCTL(fs, BIOC_FREESECT, (unsigned long)sector);
+		if (ret < 0) {
+			ferr("ERROR: Error freeing sector %d\n", sector);
+			return ret;
+		}
+	}
+
+	return OK;
 }
 
 /****************************************************************************
@@ -1512,7 +1646,7 @@ off_t smartfs_seek_internal(FAR struct smartfs_mountpt_s *fs,
 	      smartfs_chain_header_s));
 
 	if (newpos >= sectorstartpos && newpos < sectorstartpos +
-	    fs->fs_llformat.availbytes - sizeof(struct smartfs_chain_header_s)) {
+	    SMARTFS_AVAIL_DATABYTES(fs)) {
 		/* Seeking within the current sector.  Just update the offset */
 
 		sf->curroffset = sizeof(struct smartfs_chain_header_s) +
@@ -1537,8 +1671,7 @@ off_t smartfs_seek_internal(FAR struct smartfs_mountpt_s *fs,
 
 	header = (FAR struct smartfs_chain_header_s *)fs->fs_rwbuffer;
 	while ((sf->currsector != SMARTFS_ERASEDSTATE_16BIT) &&
-	    (sf->filepos + fs->fs_llformat.availbytes -
-	    sizeof(struct smartfs_chain_header_s) < newpos)) {
+	    (sf->filepos + SMARTFS_AVAIL_DATABYTES(fs) < newpos)) {
 		/* Read the sector's header */
 
 		readwrite.logsector = sf->currsector;
@@ -1619,8 +1752,7 @@ int smartfs_shrinkfile(FAR struct smartfs_mountpt_s *fs,
 	nextsector = entry->firstsector;
 	header     = (FAR struct smartfs_chain_header_s *)fs->fs_rwbuffer;
 	remaining  = length;
-	available  = fs->fs_llformat.availbytes -
-	             sizeof(struct smartfs_chain_header_s);
+	available  = SMARTFS_AVAIL_DATABYTES(fs);
 
 	while (nextsector != SMARTFS_ERASEDSTATE_16BIT) {
 		/* Read the next sector into our buffer */
@@ -1693,7 +1825,7 @@ int smartfs_shrinkfile(FAR struct smartfs_mountpt_s *fs,
 			} else {
 				offset     = sizeof(struct smartfs_chain_header_s) + remaining;
 				dest       = (FAR uint8_t *)&fs->fs_rwbuffer[offset];
-				destsize   = fs->fs_llformat.availbytes - offset;
+				destsize   = SMARTFS_AVAIL_DATABYTES(fs) - remaining;
 
 				SMARTFS_SET_USED(header, remaining);
 				SMARTFS_SET_NEXTSECTOR(header, SMARTFS_ERASEDSTATE_16BIT);
@@ -1751,7 +1883,7 @@ int smartfs_shrinkfile(FAR struct smartfs_mountpt_s *fs,
 		} else {
 			offset     = sizeof(struct smartfs_chain_header_s) + length;
 			dest       = (FAR uint8_t *)&sf->buffer[offset];
-			destsize   = fs->fs_llformat.availbytes - offset;
+			destsize   = SMARTFS_AVAIL_DATABYTES(fs) - length;
 
 			header     = (FAR struct smartfs_chain_header_s *)sf->buffer;
 
@@ -2004,3 +2136,452 @@ FAR struct smartfs_mountpt_s *smartfs_get_first_mount(void)
 	return g_mounthead;
 }
 #endif
+
+/****************************************************************************
+ * Name: smartfs_invalidate_old_entry
+ *
+ * Description: If we found 2 entries that point to the same sector,
+ *   we compare the timestamp and release the old one.  Ported from
+ *   legacy smartfs_utils (power-loss recovery support).
+ *
+ ****************************************************************************/
+
+int smartfs_invalidate_old_entry(FAR struct smartfs_mountpt_s *fs,
+                                 uint16_t logsector,
+                                 sq_queue_t *entry_queue,
+                                 struct sector_recover_info_s *info)
+{
+	FAR struct sector_entry_queue_s *tmp;
+	FAR struct sector_entry_queue_s *firstparent = NULL;
+	FAR struct sector_entry_queue_s *secondparent = NULL;
+	int ret = OK;
+	int count = 0;
+
+	/* Find same parent sector that is point to us */
+
+	tmp = (FAR struct sector_entry_queue_s *)sq_peek(entry_queue);
+	while (tmp != NULL) {
+		if (tmp->logsector == logsector) {
+			finfo("found logsector : %d parent : %d\n",
+			      logsector, tmp->parentsector);
+			if (count == 0) {
+				firstparent = tmp;
+				count++;
+			} else if (count == 1) {
+				secondparent = tmp;
+				count++;
+				break;
+			}
+		}
+
+		tmp = (FAR struct sector_entry_queue_s *)sq_next(tmp);
+	}
+
+	/* OK, we found 2 parents, now release the old one, that is probably
+	 * the source path of a rename interrupted by power loss */
+
+	if (count == 2) {
+		fdbg("firstparent logsector : %d parentsector : %d parentoffset : %d time : %d\n",
+		     firstparent->logsector, firstparent->parentsector,
+		     firstparent->parentoffset, firstparent->time);
+		fdbg("secondparent logsector : %d parentsector : %d parentoffset : %d time : %d\n",
+		     secondparent->logsector, secondparent->parentsector,
+		     secondparent->parentoffset, secondparent->time);
+		if (firstparent->time > secondparent->time) {
+			ret = smartfs_invalidateentry(fs, secondparent->parentsector,
+			                              secondparent->parentoffset);
+			if (ret == OK) {
+				info->cleanedentries++;
+			}
+		} else {
+			ret = smartfs_invalidateentry(fs, firstparent->parentsector,
+			                              firstparent->parentoffset);
+			if (ret == OK) {
+				info->cleanedentries++;
+			}
+		}
+	}
+
+	return ret;
+}
+
+/****************************************************************************
+ * Name: smartfs_scan_entry
+ *
+ * Description: Scan all active logical sectors.  Compare with the
+ *   physical sector map from the blockdriver and mark the sector which
+ *   is aligned with a logical sector.  If the current sector has an
+ *   invalid child or next sector, clean it.  Ported from legacy
+ *   smartfs_utils (power-loss recovery support).
+ *
+ ****************************************************************************/
+
+int smartfs_scan_entry(FAR struct smartfs_mountpt_s *fs, char *map,
+                       struct sector_recover_info_s *info)
+{
+	int ret = OK;
+	FAR struct sector_entry_queue_s *nodeitem;
+	FAR struct sector_entry_queue_s *node;
+	sq_queue_t entry_queue;
+	struct smart_read_write_s readwrite;
+	FAR struct smartfs_entry_header_s *entry;
+	FAR struct smartfs_chain_header_s *header;
+	uint32_t timestamp;
+	uint16_t logsector;
+	uint16_t nextsector;
+	uint16_t firstsector;
+	uint16_t offset;
+	uint8_t type;
+	uint8_t entrytype;
+	uint16_t entrysize = sizeof(struct smartfs_entry_header_s) +
+	                     fs->fs_llformat.namesize;
+
+	sq_init(&entry_queue);
+
+	/* Fill node for root sector and add it to the queue */
+
+	nodeitem = (FAR struct sector_entry_queue_s *)
+	  fs_heap_malloc(sizeof(struct sector_entry_queue_s));
+	if (!nodeitem) {
+		return -ENOMEM;
+	}
+
+	nodeitem->logsector = fs->fs_rootsector;
+	nodeitem->parentsector = 0;
+	nodeitem->parentoffset = 0;
+	nodeitem->type = SMARTFS_SECTOR_TYPE_DIR;
+	nodeitem->time = 0;
+	sq_addlast((FAR sq_entry_t *)nodeitem, &entry_queue);
+
+	node = (FAR struct sector_entry_queue_s *)sq_peek(&entry_queue);
+	while (node != NULL) {
+		logsector = node->logsector;
+		type = node->type;
+
+		/* Actually this must not happen, but skip recovery of this node
+		 * to clean it later */
+
+		if (type != SMARTFS_SECTOR_TYPE_DIR &&
+		    type != SMARTFS_SECTOR_TYPE_FILE) {
+			fdbg("Error, node is neither of type 'directory', nor 'file', type : %d\n",
+			     type);
+			node = (FAR struct sector_entry_queue_s *)sq_next(node);
+			continue;
+		}
+
+		while ((logsector != SMARTFS_ERASEDSTATE_16BIT) &&
+		       (logsector < fs->fs_llformat.nsectors)) {
+			/* Read all of the entries in the current sector */
+
+			smartfs_setbuffer(&readwrite, logsector, 0,
+			                  fs->fs_llformat.availbytes,
+			                  (FAR uint8_t *)fs->fs_rwbuffer);
+			ret = FS_IOCTL(fs, BIOC_READSECT, (unsigned long)&readwrite);
+			if (ret < 0) {
+				fdbg("Error reading sector %d data, ret : %d\n",
+				     readwrite.logsector, ret);
+				break;
+			}
+
+			/* Check if it is already marked */
+
+			ret = IS_SECTOR_REMAIN(map, logsector);
+			if (ret == 0) {
+				/* Already marked by another sector, we will find it
+				 * and release it */
+
+				finfo("Already Marked. ret : %d logsector : %d\n",
+				      ret, logsector);
+				ret = smartfs_invalidate_old_entry(fs, logsector,
+				                                   &entry_queue,
+				                                   info);
+				if (ret != OK) {
+					/* TODO if failed, what should we do ? */
+
+					fdbg("Invalidate failed sector : %d\n",
+					     logsector);
+				} else {
+					/* Already checked previously, so we will check
+					 * the next node */
+
+					break;
+				}
+			} else if (ret != SMARTFS_ERASEDSTATE_16BIT) {
+				/* Otherwise, mark it */
+
+				finfo("Set to Used!! logsector : %d ret : %d\n",
+				      logsector, ret);
+				SET_TO_USED(map, logsector);
+			}
+
+			/* Point header to the read data to get the used byte
+			 * count */
+
+			header = (FAR struct smartfs_chain_header_s *)
+			  fs->fs_rwbuffer;
+			nextsector = SMARTFS_NEXTSECTOR(header);
+
+			/* If it is a directory, we will check saved entries in
+			 * the current sector and put each entry into the queue */
+
+			if (type == SMARTFS_SECTOR_TYPE_DIR) {
+				offset = sizeof(struct smartfs_chain_header_s);
+
+				/* Test if this entry is valid and active */
+
+				while (offset < readwrite.count) {
+					entry = (FAR struct smartfs_entry_header_s *)
+					  &fs->fs_rwbuffer[offset];
+					if (!(ENTRY_VALID(entry))) {
+						/* This entry isn't valid, skip it */
+
+						offset += entrysize;
+						continue;
+					}
+
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+					firstsector =
+						smartfs_rdle16(&entry->firstsector);
+					if ((smartfs_rdle16(&entry->flags) &
+					     SMARTFS_DIRENT_TYPE) ==
+					    SMARTFS_DIRENT_TYPE_FILE)
+#else
+					firstsector = entry->firstsector;
+					if ((entry->flags & SMARTFS_DIRENT_TYPE) ==
+					    SMARTFS_DIRENT_TYPE_FILE)
+#endif
+					{
+						entrytype = SMARTFS_SECTOR_TYPE_FILE;
+					} else {
+						entrytype = SMARTFS_SECTOR_TYPE_DIR;
+					}
+
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+					timestamp = smartfs_rdle32(&entry->utc);
+#else
+					timestamp = entry->utc;
+#endif
+
+					/* Update timestamp as latest */
+
+#ifdef CONFIG_SMARTFS_ENTRY_TIMESTAMP
+					if (fs->entry_seq <= timestamp) {
+						fs->entry_seq = timestamp + 1;
+					}
+#endif
+
+					/* Check validation of the logical sector of
+					 * the first sector against the block driver.
+					 * Use IOCTL instead of IS_SECTOR_REMAIN to
+					 * find entries pointing to the same sector. */
+
+					ret = FS_IOCTL(fs, BIOC_FIBMAP,
+					               (unsigned long)firstsector);
+					if (ret < 0) {
+						fdbg("Error in getting bitmap for sector : %d, ret : %d\n",
+						     firstsector, ret);
+						goto errout;
+					}
+
+					/* It wasn't written, so clean the current
+					 * entry */
+
+					if (ret >= fs->fs_llformat.nsectors) {
+						fdbg("Invalid entry, firstsector is not exist sector : %d firstsector : %d\n",
+						     logsector, firstsector);
+						ret = smartfs_invalidateentry(fs,
+						                              logsector,
+						                              offset);
+						if (ret < 0) {
+							fdbg("Unable to mark entry inactive at sector %d, ret : %d\n",
+							     logsector, ret);
+							goto errout;
+						}
+
+						info->cleanedentries++;
+					} else {
+						/* Make a new node for the entry's first
+						 * sector and put it in the queue */
+
+						nodeitem = (FAR struct sector_entry_queue_s *)
+						  fs_heap_malloc(
+						    sizeof(struct sector_entry_queue_s));
+						if (!nodeitem) {
+							fdbg("failed to alloc node.\n");
+							ret = -ENOMEM;
+							goto errout;
+						}
+
+						nodeitem->logsector = firstsector;
+						nodeitem->type = entrytype;
+						nodeitem->parentsector = logsector;
+						nodeitem->parentoffset = offset;
+						nodeitem->time = timestamp;
+						sq_addlast((FAR sq_entry_t *)nodeitem,
+						           &entry_queue);
+						finfo("new node added for currentsector : %d firstsector : %d offset : %d\n",
+						      logsector, firstsector,
+						      offset);
+					}
+
+					offset += entrysize;
+				}
+			}
+
+			if (nextsector < fs->fs_llformat.nsectors) {
+				/* Check if the next sector is valid or not */
+
+				ret = FS_IOCTL(fs, BIOC_FIBMAP,
+				               (unsigned long)nextsector);
+				if (ret < 0) {
+					fdbg("Error in getting bitmap for sector : %d, ret : %d\n",
+					     nextsector, ret);
+					goto errout;
+				}
+
+				finfo("Nextsector : %d ret : 0x%x\n", nextsector,
+				      ret);
+
+				/* The previous header was updated but the next
+				 * sector wasn't written, clean the chain */
+
+				if (ret >= fs->fs_llformat.nsectors) {
+					finfo("next sector [%d] / type : [%d] is not exist, reset sector [%d] header is_remain : %d\n",
+					      nextsector, type, logsector,
+					      IS_SECTOR_REMAIN(map, nextsector));
+					header->nextsector[0] =
+						CONFIG_SMARTFS_ERASEDSTATE;
+					header->nextsector[1] =
+						CONFIG_SMARTFS_ERASEDSTATE;
+					smartfs_setbuffer(&readwrite, logsector,
+					                  offsetof(struct smartfs_chain_header_s,
+					                           nextsector),
+					                  sizeof(uint16_t),
+					                  header->nextsector);
+					nextsector = SMARTFS_ERASEDSTATE_16BIT;
+					ret = FS_IOCTL(fs, BIOC_WRITESECT,
+					               (unsigned long)&readwrite);
+					if (ret < 0) {
+						fdbg("Error unchaining sector %d, ret : %d\n",
+						     readwrite.logsector, ret);
+						goto errout;
+					}
+
+					info->cleanedentries++;
+					break;
+				}
+			}
+
+			logsector = nextsector;
+		}
+
+		node = (FAR struct sector_entry_queue_s *)sq_next(node);
+	}
+
+	ret = OK;
+
+errout:
+	while (!sq_empty(&entry_queue)) {
+		node = (FAR struct sector_entry_queue_s *)sq_remfirst(&entry_queue);
+		if (node) {
+			finfo("free node's sector : %d\n", node->logsector);
+			fs_heap_free(node);
+		}
+	}
+
+	return ret;
+}
+
+/****************************************************************************
+ * Name: smartfs_sector_recovery
+ *
+ * Description: Recover isolated sectors that are not reachable in
+ *   smartfs.  Because of power off, isolated sectors can exist.  This
+ *   works stand alone, but works properly with journaling.  Ported
+ *   from legacy smartfs_utils (power-loss recovery support).
+ *
+ ****************************************************************************/
+
+int smartfs_sector_recovery(FAR struct smartfs_mountpt_s *fs)
+{
+	int ret;
+	long sector;
+	struct sector_recover_info_s info = {0, };
+	size_t size = (size_t)(fs->fs_llformat.nsectors >> 3) + 1;
+
+	/* Allocate the logical map */
+
+	char *map = (char *)fs_heap_malloc(size);
+	if (map == NULL) {
+		return -ENOMEM;
+	}
+
+	finfo("sector recover start\n");
+	memset(map, 0, size);
+
+	/* If any logical sector is mapped to a physical block it means an
+	 * active block - mark it */
+
+	for (sector = SMARTFS_ROOT_DIR_SECTOR; sector < fs->fs_llformat.nsectors;
+	     sector++) {
+		ret = FS_IOCTL(fs, BIOC_FIBMAP, (unsigned long)sector);
+		if (ret < 0) {
+			fdbg("Error in getting bitmap for sector: %d, ret : %d\n",
+			     sector, ret);
+			goto error_with_map;
+		}
+
+		if (ret < fs->fs_llformat.nsectors) {
+			SET_TO_REMAIN(map, sector);
+			finfo("sector : %ld ret : 0x%x\n", sector, ret);
+			info.totalsector++;
+		} else {
+			/* TODO Root sector(/mnt) is gone.. what should we do,
+			 * alloc again?? */
+
+			if (sector == SMARTFS_ROOT_DIR_SECTOR) {
+				fdbg("CRITICAL BUG!! Root sector is gone!!\n");
+				ret = -EIO;
+				goto error_with_map;
+			}
+		}
+	}
+
+	/* Find all active logical sectors from the root sector and unmark
+	 * them from the map */
+
+	ret = smartfs_scan_entry(fs, map, &info);
+	if (ret != OK) {
+		fdbg("Unable to scan entries, smartfs_scan_entry failed, ret : %d\n",
+		     ret);
+		goto error_with_map;
+	}
+
+	for (sector = SMARTFS_ROOT_DIR_SECTOR; sector < fs->fs_llformat.nsectors;
+	     sector++) {
+		if (IS_SECTOR_REMAIN(map, sector)) {
+			fdbg("Recover sector : %d\n", sector);
+			info.isolatedsector++;
+			ret = FS_IOCTL(fs, BIOC_FREESECT, (unsigned long)sector);
+			if (ret < 0) {
+				fdbg("Error freeing sector %d, ret : %d\n",
+				     sector, ret);
+				goto error_with_map;
+			}
+		}
+	}
+
+	fdbg("###############################\n");
+	fdbg("#      FS Recovery Report     #\n");
+	fdbg("###############################\n");
+	fdbg("Total of active sectors : %d\n", info.totalsector);
+	fdbg("Recovered Isolated Sectors : %d\n", info.isolatedsector);
+	fdbg("Cleaned Entries : %d\n\n", info.cleanedentries);
+
+error_with_map:
+	if (map) {
+		fs_heap_free(map);
+	}
+
+	return ret;
+}

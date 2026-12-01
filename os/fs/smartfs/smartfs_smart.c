@@ -1510,6 +1510,18 @@ static int smartfs_bind(FAR struct inode *blkdriver, FAR const void *data,
 	}
 
 	*handle = fs;
+
+	/* Recover isolated sectors which were orphaned by a power loss.
+	 * Ported from legacy: works stand alone, but works properly with
+	 * journaling. */
+
+	ret = smartfs_sector_recovery(fs);
+	if (ret != 0) {
+		nxmutex_unlock(&g_lock);
+		fs_heap_free(fs);
+		return ret;
+	}
+
 	nxmutex_unlock(&g_lock);
 	return OK;
 }
@@ -2018,11 +2030,13 @@ static void smartfs_stat_common(FAR struct smartfs_mountpt_s *fs,
 			buf->st_mode |= S_IFREG;
 		}
 
-		buf->st_size    = entry->datlen;
-		buf->st_blksize = fs->fs_llformat.availbytes;
-		buf->st_blocks  = (buf->st_size + buf->st_blksize - 1) /
 		                  buf->st_blksize;
 	}
+	 	buf->st_size    = entry->datlen;
+        buf->st_blksize = SMARTFS_AVAIL_DATABYTES(fs);
+        buf->st_blocks  = (buf->st_size + buf->st_blksize - 1) /
+                          buf->st_blksize;
+
 }
 
 /****************************************************************************
@@ -2033,8 +2047,7 @@ static void smartfs_stat_common(FAR struct smartfs_mountpt_s *fs,
  *
  ****************************************************************************/
 
-static int smartfs_stat(FAR struct inode *mountpt, FAR const char *relpath,
-                        FAR struct stat *buf)
+static int smartfs_stat(FAR struct inode *mountpt, FAR const char *relpath, FAR struct stat *buf)
 {
 	FAR struct smartfs_mountpt_s *fs;
 	struct smartfs_entry_s entry;

@@ -398,6 +398,9 @@
                                            */
 #define BIOC_CORRUPTION _BIOC(0x0013)     /* Request corrupt blocks for testing
                                            */
+#define BIOC_FIBMAP     _BIOC(0x0014)     /* Reveal physical sector number from
+                                             * bitmap (used by smartfs recovery)
+                                           */
 
 /* NuttX MTD driver ioctl definitions ***************************************/
 
