@@ -106,6 +106,7 @@
 #define DHCPNAK                 6
 #define DHCPRELEASE             7
 
+#define DHCP_OPTION_PAD         0	/* RFC 2132 3.1: a single pad byte with no length field */
 #define DHCP_OPTION_SUBNET_MASK 1
 #define DHCP_OPTION_ROUTER      3
 #define DHCP_OPTION_DNS_SERVER  6
