@@ -304,7 +304,9 @@ int http_parse_message(char *buf, int buf_len, int *method, char *url,
 					 * 1. GET / HTTP/1.1
 					 * 2. GET /cgi-bin/http_trace.pl HTTP/1.1\r\n
 					 */
-					http_separate_header(buf + len->sentence_start, method, url, &protocol);
+					if (http_separate_header(buf + len->sentence_start, method, url, &protocol) != HTTP_OK) {
+						return HTTP_ERROR;
+					}
 
 					HTTP_LOGD(
 						"Request Method : %s\n",
