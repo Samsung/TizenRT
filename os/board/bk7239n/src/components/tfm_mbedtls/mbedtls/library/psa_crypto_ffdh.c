@@ -332,8 +332,10 @@ psa_status_t mbedtls_psa_ffdh_key_agreement(
         status = PSA_ERROR_INVALID_ARGUMENT;
         goto cleanup;
     }
-    MBEDTLS_MPI_CHK(mbedtls_mpi_lset(&X, 1)); // x = 1
-    if (mbedtls_mpi_cmp_mpi(&GY, &X) <= 0) {
+
+    int cmp_one = mbedtls_mpi_cmp_int(&GY, 1);
+
+    if (cmp_one <= 0) {
         status = PSA_ERROR_INVALID_ARGUMENT;
         goto cleanup;
     }
