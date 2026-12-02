@@ -205,13 +205,21 @@ function remove_large_binary_temp()
 copy_bootloader;
 copy_flashloader;
 copy_km0_km4_image;
+
+concat_error=0
+remove_error=0
+(
 if [ "${CONFIG_BINARY_SIGNING}" == "y" ];then
-	concatenate_binary_with_signing;
+	concatenate_binary_with_signing
 
 	# Binary Signing is not support in public, so copy the non-signing binary
-	concatenate_binary_without_signing;
+	concatenate_binary_without_signing
 else
-	concatenate_binary_without_signing;
+	concatenate_binary_without_signing
 fi
-remove_large_binary_temp;
- 
+) || concat_error=$?
+(remove_large_binary_temp) || remove_error=$?
+
+[ "$concat_error" -eq 0 ] || exit "$concat_error"
+exit "$remove_error"
+
