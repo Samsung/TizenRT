@@ -32,6 +32,7 @@ import logAnalyser.log_parser.heapNode as heapNode
 import logAnalyser.log_parser.assertInfo as assertInfo
 import logAnalyser.log_parser.crashPoint as crashPoint
 import logAnalyser.log_parser.tcbInfo as tcbInfo
+import logAnalyser.log_parser.semaphoreInfo as semaphoreInfo
 
 
 stack_details = logUtils.stack_details
@@ -277,6 +278,9 @@ class logParser:
 
 		# Parse asserted tcb information
 		tcbInfo.parse_tcb_info(self)
+
+		# Parse semaphore relationships and identify circular waits
+		semaphoreInfo.parse_semaphore_info(self)
 
 		print('\nx. Miscellaneous information:')
 
