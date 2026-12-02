@@ -32,7 +32,7 @@ from __future__ import print_function
 import os
 import logAnalyser.logUtils as logUtils
 
-tcb_info = logUtils.tcb_info
+task_tcb_info = logUtils.task_tcb_info
 
 partition_string = logUtils.partition_string
 
@@ -66,7 +66,7 @@ def parse_tcb_info(parser):
                 current_line = line
                 line = next(searchfile)
                 continue
-            if tcb_info in current_line:
+            if task_tcb_info in current_line:
                 while '==================' not in line:
                     data = line.replace("|", " ").replace("/", " ").replace("\n", " ").split(":")[2]
                     data = str(list(filter(None, data.split(" ")))[0])
@@ -75,11 +75,10 @@ def parse_tcb_info(parser):
                     elif "Syscall" in line:
                         app_idx = logUtils.is_app_text_address(parser, data)
                         if app_idx:
-                            if parser.xip_enabled:
-                                addr = data
-                            else:
-                                addr = data - int(hex(parser.g_stext_app[app_idx - 1]), 16)
-                            f = os.popen('arm-none-eabi-addr2line -f -e ' + parser.bin_path + parser.app_name[app_idx - 1] + '_dbg ' + hex(int(addr, 16)))
+                            addr = int(data, 16)
+                            if not parser.xip_enabled:
+                                addr -= parser.g_stext_app[app_idx - 1]
+                            f = os.popen('arm-none-eabi-addr2line -f -e ' + parser.bin_path + parser.app_name[app_idx - 1] + '_dbg ' + hex(addr))
                             result = f.read()
                             if '??' not in result and '$d' not in result:
                                 line = line.replace(data, result.replace("\n"," ").split()[0])
@@ -91,11 +90,12 @@ def parse_tcb_info(parser):
                     elif "Flags" in line:
                         flag = int(data)
                         line = line.replace("\n","")
-                        if (TCB_FLAG_TTYPE_TASK & flag):
+                        task_type = flag & TCB_FLAG_TTYPE_MASK
+                        if task_type == TCB_FLAG_TTYPE_TASK:
                             line += "\t - User Task"
-                        elif TCB_FLAG_TTYPE_PTHREAD & flag:
+                        elif task_type == TCB_FLAG_TTYPE_PTHREAD:
                             line += "\t - User Pthread"
-                        elif TCB_FLAG_TTYPE_KERNEL & flag:
+                        elif task_type == TCB_FLAG_TTYPE_KERNEL:
                             line += "\t - Kernel Thread"
                         if TCB_FLAG_NONCANCELABLE & flag:
                             line += "\t - Non-cancellable Pthread"
@@ -103,12 +103,15 @@ def parse_tcb_info(parser):
                             line += "\t - Cancel Deffered"
                         if TCB_FLAG_CANCEL_PENDING & flag:
                             line += "\t - Cancel Pending"
-                        if TCB_FLAG_ROUND_ROBIN & flag:
+                        policy = flag & TCB_FLAG_POLICY_MASK
+                        if policy == TCB_FLAG_ROUND_ROBIN:
                             line += "\t - Round Robin"
-                        elif TCB_FLAG_SCHED_FIFO & flag:
+                        elif policy == TCB_FLAG_SCHED_FIFO:
                             line += "\t - FIFO"
-                        elif TCB_FLAG_SCHED_SPORADIC & flag:
+                        elif policy == TCB_FLAG_SCHED_SPORADIC:
                             line += "\t - Sporadic"
+                        elif policy == TCB_FLAG_SCHED_OTHER:
+                            line += "\t - Other"
                         if TCB_FLAG_CPU_LOCKED & flag:
                             line += "\t - CPU Locked"
                         if TCB_FLAG_EXIT_PROCESSING & flag:

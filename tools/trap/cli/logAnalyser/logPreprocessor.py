@@ -83,43 +83,35 @@ def format_log_file(log_file):
 # Function to get the number of application binaries, names, text address and sizes
 def find_number_of_binaries(lparser):
 
-    current_line = ""
-    # Parse the contents based on tokens in log file.
+    lparser.app_name = []
+    lparser.g_stext_app = []
+    lparser.g_etext_app = []
     with open(lparser.log_file) as searchfile:
         for line in searchfile:
-            if partition_string in line:
-                line = next(searchfile)
-                current_line = line
-                line = next(searchfile)
+            if line.strip() != BIN_ADDR_FXN.strip():
                 continue
-            # Get the number of applications loaded
-            if BIN_ADDR_FXN == current_line:
-                lparser.g_app_idx = lparser.g_app_idx + 1
 
-    app_idx = 0
-    lparser.g_stext_app = array('i', range(0, lparser.g_app_idx))
-    lparser.g_etext_app = array('i', range(0, lparser.g_app_idx))
-    with open(lparser.log_file) as searchfile:
-        for line in searchfile:
-            if partition_string in line:
-                line = next(searchfile)
-                current_line = line
-                line = next(searchfile)
-                continue
-            # Read the app text address and size
-            if BIN_ADDR_FXN == current_line:
-                word = line.split(':')
-                t = word[2].split(',') # word[2] is the App Start Text address
-                w = word[1].split(' ')
-                # w[1] denotes string '[<app_name>]'
-                start_idx = int(w[1].find('[')) + 1
-                end_idx = int(w[1].find(']'))
-                lparser.app_name.append(w[1][start_idx:end_idx])
-                lparser.g_stext_app[app_idx] = int(t[0], 16)
-                lparser.g_etext_app[app_idx] = lparser.g_stext_app[app_idx] + int(word[3], 10) # word[3] is text_size
-                app_idx = app_idx + 1
+            for row_index, line in enumerate(searchfile):
+                if line.strip() == partition_string:
+                    if row_index == 0:
+                        continue  # Opening separator below the heading
+                    break
+                # [name] Text Addr : <hex address>, Text Size : <byte count>
+                label, marker, limits = line.partition("] Text Addr : ")
+                address, size_marker, size = limits.partition(", Text Size : ")
+                if not marker or not size_marker or "[" not in label:
+                    continue
+                try:
+                    start = int(address, 16)
+                    end = start + int(size)
+                except ValueError:
+                    continue
+                lparser.app_name.append(label.rsplit("[", 1)[1])
+                lparser.g_stext_app.append(start)
+                lparser.g_etext_app.append(end)
 
-    if app_idx == 0:
+    lparser.g_app_idx = len(lparser.app_name)
+    if not lparser.g_app_idx:
         app_count = 0
         app_names = []
 
