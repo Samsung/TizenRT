@@ -106,6 +106,7 @@
 #define DHCPNAK                 6
 #define DHCPRELEASE             7
 
+#define DHCP_OPTION_PAD         0	/* RFC 2132 3.1: a single pad byte with no length field */
 #define DHCP_OPTION_SUBNET_MASK 1
 #define DHCP_OPTION_ROUTER      3
 #define DHCP_OPTION_DNS_SERVER  6
@@ -323,6 +324,25 @@ static uint8_t dhcpc_parseoptions(struct dhcpc_state *presult, uint8_t *optptr, 
 	uint8_t *start_addr;
 
 	while (optptr < end) {
+		uint8_t opt_len;
+
+		/* DHCP_OPTION_PAD is a single byte with no length field; skip it. */
+		if (*optptr == DHCP_OPTION_PAD) {
+			optptr++;
+			continue;
+		}
+
+		/* Every other option needs its code and length byte inside the buffer. */
+		if (optptr + 2 > end) {
+			break;
+		}
+		opt_len = optptr[1];
+
+		/* And its payload: never read past the end of the options field. */
+		if (optptr + 2 + opt_len > end) {
+			break;
+		}
+
 		switch (*optptr) {
 		case DHCP_OPTION_SUBNET_MASK:
 			/* Get subnet mask in network order */
@@ -375,7 +395,7 @@ static uint8_t dhcpc_parseoptions(struct dhcpc_state *presult, uint8_t *optptr, 
 			}
 		}
 
-		optptr += optptr[1] + 2;
+		optptr += opt_len + 2;
 	}
 	return type;
 }
@@ -386,7 +406,11 @@ static uint8_t dhcpc_parseoptions(struct dhcpc_state *presult, uint8_t *optptr, 
 static uint8_t dhcpc_parsemsg(struct dhcpc_state_s *pdhcpc, int buflen, struct dhcpc_state *presult)
 {
 	if (pdhcpc->packet.op == DHCP_REPLY && memcmp(pdhcpc->packet.xid, g_dhcpc_xid, sizeof(g_dhcpc_xid)) == 0 && memcmp(pdhcpc->packet.chaddr, pdhcpc->ds_macaddr, pdhcpc->ds_maclen) == 0) {
-		int remain = buflen - (sizeof(struct dhcp_msg) - 312);
+		/* The options field starts after the 4-byte magic cookie, which is not an option. */
+		int remain = buflen - (sizeof(struct dhcp_msg) - 312) - sizeof(magic_cookie);
+		if (remain <= 0 || memcmp(pdhcpc->packet.options, magic_cookie, sizeof(magic_cookie)) != 0) {
+			return 0;
+		}
 		memcpy(&presult->ipaddr.s_addr, pdhcpc->packet.yiaddr, 4);
 		return dhcpc_parseoptions(presult, &pdhcpc->packet.options[4], remain);
 	}
