@@ -428,6 +428,10 @@ wifi_manager_result_e _handler_on_uninitialized_state(wifimgr_msg_s *msg)
 	wifimgr_evt_e evt = msg->event;
 
 	if (evt == WIFIMGR_CMD_REINIT) {
+		/* RTL8730E deinit calls wifi_reset() and keeps the driver initialized. */
+#ifndef CONFIG_ARCH_BOARD_RTL8730E
+		WIFIMGR_CHECK_UTILRESULT(wifi_utils_init(), TAG, "wifi_utils_init fail");
+#endif
 		WIFIMGR_SET_STATE(WIFIMGR_STA_DISCONNECTED);
 		return WIFI_MANAGER_SUCCESS;
 	}
