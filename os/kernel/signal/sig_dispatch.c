@@ -345,6 +345,15 @@ static FAR sigpendq_t *nxsig_add_pendingsignal(FAR struct tcb_s *stcb,
 		/* Allocate a new pending signal entry */
 
 		sigpend = nxsig_alloc_pendingsignal();
+		if (sigpend == NULL) {
+			/* Last resort: borrow from the pool reserved for interrupt
+			 * handlers rather than silently dropping the signal.
+			 */
+
+			sigpend = (FAR sigpendq_t *)
+			          sq_remfirst(&g_sigpendingirqsignal);
+		}
+
 		if (sigpend != NULL) {
 			/* Put the signal information into the allocated structure */
 
@@ -517,12 +526,19 @@ int nxsig_tcbdispatch(FAR struct tcb_s *stcb, siginfo_t *info,
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
 	ret = nxsig_alloc_dyn_pending(&flags);
 	if (ret < 0) {
-		leave_critical_section(flags);
-		return ret;
+		/* Cannot extend the pending-signal pools right now (e.g. while
+		 * returning from a syscall in SVC context, where kmm_malloc is
+		 * not allowed).  The reservation is only needed if this signal
+		 * ends up being re-pended; delivering it through the unmasked
+		 * action path needs no pending entry at all.  Proceed and let
+		 * nxsig_add_pendingsignal() handle a real allocation failure.
+		 */
+
 	}
 #endif
 
 	masked = nxsig_ismember(&stcb->sigprocmask, info->si_signo);
+
 
 #ifdef CONFIG_LIB_SYSCALL
 	/* Check if the signal is masked OR if the signal is received while we are
