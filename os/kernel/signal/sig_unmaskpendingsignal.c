@@ -44,8 +44,11 @@
 #include <tinyara/config.h>
 
 #include <sched.h>
+#include <string.h>
 
 #include <tinyara/signal.h>
+#include <debug.h>
+#include <tinyara/streams.h>
 
 #include "sched/sched.h"
 #include "signal/signal.h"
@@ -109,20 +112,24 @@ bool nxsig_unmask_pendingsignal(void)
 
 			/* Remove the pending signal from the list of pending signals */
 
-			if ((pendingsig = nxsig_remove_pendingsignal(rtcb, signo)) != NULL) {
-				/* If there is one, then process it like a normal signal.
-				 * Since the signal was pending, then unblocked on this
-				 * thread, we can skip the normal group signal dispatching
-				 * rules; there can be no other recipient for the signal
-				 * other than this thread.
+			pendingsig = nxsig_remove_pendingsignal(rtcb, signo);
+
+			if (pendingsig != NULL) {
+				/* Copy the signal info and return the list entry to the free
+				 * pool BEFORE re-dispatching.  nxsig_tcbdispatch() reserves a
+				 * pending-signal entry up front for possible re-deferral; if
+				 * this entry were released only afterwards, the transiently
+				 * depleted pool (this very removal took the last entry) could
+				 * make that reservation fail and silently drop the signal.
 				 */
 
-				nxsig_tcbdispatch(rtcb, &pendingsig->info,
-				                  pendingsig->tcb == NULL);
+				siginfo_t info;
+				bool group_dispatch = (pendingsig->tcb == NULL);
 
-				/* Then remove it from the pending signal list */
-
+				memcpy(&info, &pendingsig->info, sizeof(info));
 				nxsig_release_pendingsignal(pendingsig);
+
+				nxsig_tcbdispatch(rtcb, &info, group_dispatch);
 			}
 		}
 	} while (!sigisemptyset(&unmaskedset));
