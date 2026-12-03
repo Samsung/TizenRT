@@ -117,11 +117,34 @@ static void ps_print_values(char *buf, void *arg)
 	int state;
 	stat_data stat_info[PROC_STAT_MAX];
 	int ncpus = PS_NCPUS;
+	char *saveptr = NULL;
+	char *tok;
 
-	stat_info[0] = buf;
+	/* A task can disappear or still be under construction (fork in
+	 * progress) while ps walks the task list; the kernel then hands us
+	 * a NULL or short stat line.  Guard against that.
+	 */
 
-	for (i = 0; i < PROC_STAT_MAX - 1; i++) {
-		stat_info[i] = strtok_r(stat_info[i], " ", &stat_info[i + 1]);
+	if (buf == NULL) {
+		return;
+	}
+
+	memset(stat_info, 0, sizeof(stat_info));
+
+	tok = strtok_r(buf, " ", &saveptr);
+	for (i = 0; i < PROC_STAT_MAX && tok != NULL; i++) {
+		stat_info[i] = tok;
+		tok = strtok_r(NULL, " ", &saveptr);
+	}
+
+	/* The stat line can have fewer fields than PROC_STAT_MAX (e.g. for
+	 * kernel threads or a task whose name is not set yet).  Pad the
+	 * missing fields with empty strings so the atoi()/printf() calls
+	 * below never see NULL.
+	 */
+
+	for (; i < PROC_STAT_MAX; i++) {
+		stat_info[i] = "";
 	}
 
 	int cpu_idx;
