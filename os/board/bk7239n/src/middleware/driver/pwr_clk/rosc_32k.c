@@ -183,6 +183,7 @@ static void rosc_calib_thread(void *args)
 	uint32_t cin1 = ROSC_CALIB_CIN1_DEFAULT;
 	float loss, _loss = 0.0;
 	uint8_t retry_count = 0;
+	uint8_t timeout_count = 0;
 
 	// init
 	//ROSC_LOGI("ckmn calib rosc thread start\r\n");
@@ -200,6 +201,7 @@ static void rosc_calib_thread(void *args)
 		// wait for ckmn isr
 		ret = rtos_get_semaphore(&s_rosc_calib_sema, 1000);
 		if(kNoErr == ret) {
+			timeout_count = 0;
 			// freq invalid check
 			if (s_freq_32k > ROSC_FREQ_MAX) {
 				ROSC_LOGW("rosc freq measured got error %d %d %d %.2f\r\n",
@@ -277,6 +279,15 @@ static void rosc_calib_thread(void *args)
 					_loss = 0.0;
 					progress_count = 0;
 				}
+			}
+		}
+		else
+		{
+			if (++timeout_count > ROSC_CALIB_RETRY_COUNT)
+			{
+				ROSC_LOGE("wait ckmn isr timeout, exit calib\r\n");
+				ret = BK_FAIL;
+				break;
 			}
 		}
 	}
