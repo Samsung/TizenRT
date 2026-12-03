@@ -87,6 +87,15 @@ SECTIONS
       *(SORT(.init_array.*))
       *(.init_array)  /* New ABI:  Allocated */
       _ectors = . ;
+
+      /* NuttX 12.13 libc C++ initialization (lib_cxx_initialize) walks
+       * the _sinit.._einit table; this script stores the same
+       * initializer-pointer table between _sctors/_ectors, so alias
+       * the NuttX names onto it (TD-BUILD-02).
+       */
+
+      PROVIDE(_sinit = _sctors);
+      PROVIDE(_einit = _ectors);
     } > uflash
 
   .dtors :
@@ -104,7 +113,7 @@ SECTIONS
    .data :
     {
       _sdata = . ;
-      LONG(0);
+      KEEP(*(.us_heap))
       *(.curapp)
       *(.appheaptable)
       *(.data)
