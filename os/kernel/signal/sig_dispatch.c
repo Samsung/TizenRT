@@ -100,7 +100,21 @@ static int sig_handler(FAR void *cookie)
 	}
 
 	if (tcb->sigdeliver) {
-		up_schedule_sigaction(tcb);
+		/* Patch the target's context only when the frame is one this CPU
+		 * can validly redirect: either the task is blocked/ready (dormant
+		 * context) or it is actually running HERE (the SMP-call IRQ has
+		 * just saved its live frame in xcp.regs).  If the task migrated
+		 * to another CPU after the poster read its state, xcp.regs is
+		 * stale there -- patching it would strand the armed sigdeliver;
+		 * leave it armed and let the syscall-return consume path deliver
+		 * it instead.
+		 */
+
+		if (tcb->task_state != TSTATE_TASK_RUNNING ||
+		    tcb->cpu == this_cpu()) {
+			up_schedule_sigaction(tcb);
+		} else {
+		}
 	}
 
 	leave_critical_section(flags);
@@ -170,6 +184,7 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 				int cpu = stcb->cpu;
 				int me  = this_cpu();
 
+
 				stcb->sigdeliver = nxsig_deliver;
 				if (cpu != me && stcb->task_state == TSTATE_TASK_RUNNING) {
 					struct sig_arg_s arg;
@@ -196,6 +211,7 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 						up_schedule_sigaction(stcb);
 					}
 				}
+			} else {
 			}
 		}
 	}
