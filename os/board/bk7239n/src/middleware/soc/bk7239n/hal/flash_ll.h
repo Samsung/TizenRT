@@ -46,9 +46,21 @@ static inline bool flash_ll_is_busy(flash_hw_t *hw)
 	return hw->op_ctrl.busy_sw;
 }
 
+/* About 15s at 240MHz assuming ~10 cycles per loop iteration; must cover the
+ * worst-case block erase time. */
+#define FLASH_LL_OP_DONE_WAIT_CNT (360000000U)
+
 static inline void flash_ll_wait_op_done(flash_hw_t *hw)
 {
-	while (flash_ll_is_busy(hw));
+	uint32_t retry_cnt = 0;
+
+	while (flash_ll_is_busy(hw))
+	{
+		if (retry_cnt++ >= FLASH_LL_OP_DONE_WAIT_CNT)
+		{
+			break;
+		}
+	}
 }
 
 static inline uint32_t flash_ll_read_flash_id(flash_hw_t *hw)
@@ -114,7 +126,7 @@ static inline void flash_ll_deinit_rdsr_cmd(flash_hw_t *hw)
 
 static inline void flash_ll_set_volatile_status_write(flash_hw_t *hw)
 {
-	while (flash_ll_is_busy(hw));
+	flash_ll_wait_op_done(hw);
 	hw->flash_ctrl.susres_cmd_reg = 0x50;
 	hw->flash_ctrl.susres_cmd_sel = 0x1;
 	//while (flash_ll_is_busy(hw));
@@ -122,10 +134,10 @@ static inline void flash_ll_set_volatile_status_write(flash_hw_t *hw)
 
 static inline void flash_ll_clear_volatile_status_write(flash_hw_t *hw)
 {
-	while (flash_ll_is_busy(hw));
+	flash_ll_wait_op_done(hw);
 	hw->flash_ctrl.susres_cmd_reg = 0x00;
 	hw->flash_ctrl.susres_cmd_sel = 0x0;
-	while (flash_ll_is_busy(hw));
+	flash_ll_wait_op_done(hw);
 }
 
 static inline void flash_ll_write_status_reg(flash_hw_t *hw, uint8_t sr_width, uint32_t sr_data)
@@ -146,7 +158,7 @@ static inline void flash_ll_write_status_reg(flash_hw_t *hw, uint8_t sr_width, u
 	} else {
 		flash_ll_set_op_cmd(hw, FLASH_OP_CMD_WRSR);
 
-		while (flash_ll_is_busy(hw));
+		flash_ll_wait_op_done(hw);
 		hw->config.wrsr_data = (sr_data >> LEN_WRSR_S0_S7);
 		flash_ll_init_wrsr_cmd(hw, CMD_WRSR_S8_S15);
 		// hw->op_ctrl.wp_value = 1;    //  ???
@@ -159,7 +171,7 @@ static inline void flash_ll_write_status_reg(flash_hw_t *hw, uint8_t sr_width, u
 		flash_ll_set_op_cmd(hw, FLASH_OP_CMD_WRSR);
 		#endif
 
-		while (flash_ll_is_busy(hw));
+		flash_ll_wait_op_done(hw);
 
 		// flash_ll_deinit_wrsr_cmd(hw);
 		hw->cmd_cfg.v = 0;

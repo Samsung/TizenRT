@@ -174,17 +174,7 @@ __IRAM_SEC void sys_hal_module_power_ctrl(power_module_name_t module,power_modul
 		}
 		sys_ll_set_cpu_power_sleep_wakeup_value(value);
 		delay_us(40);// V3 delay 200us, V4 delay 0us, V5 delay 40us
-    }else if(module == POWER_MODULE_NAME_TCM1_PGEN) {
-		if(power_state == POWER_MODULE_STATE_ON) {
-			/*TODO
-			  sys_ll_set_cpu_power_sleep_wakeup_tcm1_pgen(0);*/
-			while(1){;}
-		} else {
-			/*TODO
-			sys_ll_set_cpu_power_sleep_wakeup_tcm1_pgen(1);*/
-			while(1){;}
-		}
-	} else {
+    } else {
 		;//do something
 	}
 }
@@ -197,11 +187,6 @@ __IRAM_SEC int32 sys_hal_module_power_state_get(power_module_name_t module)
 		value = sys_ll_get_cpu_power_sleep_wakeup_value();
 		value = ((value >> module) & 0x1);
 		return value;
-	} else if (module == POWER_MODULE_NAME_TCM1_PGEN) {
-		/*TODO
-		return sys_ll_get_cpu_power_sleep_wakeup_tcm1_pgen();*/
-		while(1){;}
-		return 0;
 	}
 
 	return 0;
@@ -1507,21 +1492,6 @@ void sys_hal_bt_sleep_exit_ctrl(bool en)
     {
         sys_ll_set_cpu_power_sleep_wakeup_bts_soft_wakeup_req(0);
     }
-}
-
-void sys_hal_set_bts_wakeup_platform_en(bool value)
-{
-	/*TODO
-	sys_ll_set_cpu_power_sleep_wakeup_bts_wakeup_platform_en(value);*/
-	while(1){;}
-}
-
-uint32 sys_hal_get_bts_wakeup_platform_en()
-{
-	/*TODO
-	sys_ll_get_cpu_power_sleep_wakeup_bts_wakeup_platform_en();*/
-	while(1){;}
-	return 0;
 }
 
 /**
