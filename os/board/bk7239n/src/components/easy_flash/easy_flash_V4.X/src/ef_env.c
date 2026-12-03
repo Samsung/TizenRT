@@ -1088,7 +1088,18 @@ static EfErrCode del_env(const char *key, env_node_obj_t old_env, bool complete_
     }
     /* change and save the new status */
     if (!complete_del) {
-        result = write_status(old_env->addr.start, status_table, ENV_STATUS_NUM, ENV_PRE_DELETE);
+        dirty_status_addr = EF_ALIGN_DOWN(old_env->addr.start, SECTOR_SIZE) + SECTOR_DIRTY_OFFSET;
+        /* Mark the sector dirty before writing ENV_PRE_DELETE. If power is
+         * lost between the two writes, the ENV is left in ENV_WRITE state
+         * inside a dirty sector, which GC can reclaim. Otherwise a
+         * PRE_DELETE ENV without the dirty flag makes ef_load_env() retry
+         * forever. */
+        if (read_status(dirty_status_addr, status_table, SECTOR_DIRTY_STATUS_NUM) == SECTOR_DIRTY_FALSE) {
+            result = write_status(dirty_status_addr, status_table, SECTOR_DIRTY_STATUS_NUM, SECTOR_DIRTY_TRUE);
+        }
+        if (result == EF_NO_ERR) {
+            result = write_status(old_env->addr.start, status_table, ENV_STATUS_NUM, ENV_PRE_DELETE);
+        }
         last_is_complete_del = true;
     } else {
         result = write_status(old_env->addr.start, status_table, ENV_STATUS_NUM, ENV_DELETED);
@@ -1107,13 +1118,15 @@ static EfErrCode del_env(const char *key, env_node_obj_t old_env, bool complete_
         }
 
         last_is_complete_del = false;
-    }
 
-    dirty_status_addr = EF_ALIGN_DOWN(old_env->addr.start, SECTOR_SIZE) + SECTOR_DIRTY_OFFSET;
-    /* read and change the sector dirty status */
-    if (result == EF_NO_ERR
-            && read_status(dirty_status_addr, status_table, SECTOR_DIRTY_STATUS_NUM) == SECTOR_DIRTY_FALSE) {
-        result = write_status(dirty_status_addr, status_table, SECTOR_DIRTY_STATUS_NUM, SECTOR_DIRTY_TRUE);
+        /* read and change the sector dirty status. The !complete_del path
+         * already marked the sector dirty above, so only do it here for the
+         * complete delete case to avoid a duplicate flash read. */
+        dirty_status_addr = EF_ALIGN_DOWN(old_env->addr.start, SECTOR_SIZE) + SECTOR_DIRTY_OFFSET;
+        if (result == EF_NO_ERR
+                && read_status(dirty_status_addr, status_table, SECTOR_DIRTY_STATUS_NUM) == SECTOR_DIRTY_FALSE) {
+            result = write_status(dirty_status_addr, status_table, SECTOR_DIRTY_STATUS_NUM, SECTOR_DIRTY_TRUE);
+        }
     }
 
     return result;

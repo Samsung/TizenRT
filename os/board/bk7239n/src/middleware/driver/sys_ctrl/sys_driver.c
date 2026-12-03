@@ -112,25 +112,6 @@ void sys_drv_set_cpu_storage_connect_op_select_flash_sel(uint32_t value)
 /**  Misc End **/
 
 #if 1
-void system_driver_set_bts_wakeup_platform_en(bool value)
-{
-	uint32_t ret = SYS_DRV_FAILURE;
-	ret = sys_amp_res_acquire();
-
-	if(value)
-		sys_hal_set_bts_wakeup_platform_en(1);
-	else
-		sys_hal_set_bts_wakeup_platform_en(0);
-
-	if(!ret)
-		ret = sys_amp_res_release();
-
-}
-uint32_t system_driver_get_bts_wakeup_platform_en(void)
-{
-	return sys_hal_get_bts_wakeup_platform_en();
-}
-
 void system_driver_set_bts_sleep_exit_req(bool value)
 {
 	if(value)
