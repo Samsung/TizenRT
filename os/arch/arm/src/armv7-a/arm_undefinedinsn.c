@@ -48,6 +48,7 @@
 #include <debug.h>
 
 #include <tinyara/arch.h>
+#include <tinyara/security_level.h>
 #include <sched/sched.h>
 
 #include "arm_internal.h"
@@ -67,11 +68,15 @@ uint32_t *arm_undefinedinsn(uint32_t *regs)
 	tcb->xcp.regs = regs;
 	up_set_interrupt_context(true);
 
-	if (regs[REG_PC] >= (uint32_t)_stext && regs[REG_PC] < (uint32_t)_etext) {
-		_alert("Undefined instruction at 0x%" PRIx32 ": 0x%" PRIx32 "\n",
-		       regs[REG_PC], *(uint32_t *)regs[REG_PC]);
-	} else {
-		_alert("Undefined instruction at 0x%" PRIx32 "\n", regs[REG_PC]);
+	/* Do not print the abort detail if the security level is high. */
+
+	if (!IS_SECURE_STATE()) {
+		if (regs[REG_PC] >= (uint32_t)_stext && regs[REG_PC] < (uint32_t)_etext) {
+			_alert("Undefined instruction at 0x%" PRIx32 ": 0x%" PRIx32 "\n",
+			       regs[REG_PC], *(uint32_t *)regs[REG_PC]);
+		} else {
+			_alert("Undefined instruction at 0x%" PRIx32 "\n", regs[REG_PC]);
+		}
 	}
 
 	PANIC_WITH_REGS("panic", regs);

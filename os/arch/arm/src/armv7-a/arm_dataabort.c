@@ -48,6 +48,10 @@
 #include <debug.h>
 
 #include <tinyara/irq.h>
+#include <tinyara/security_level.h>
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+#  include <arch/reboot_reason.h>
+#endif
 
 #include "mmu.h"
 #include "sched/sched.h"
@@ -156,8 +160,17 @@ uint32_t *arm_dataabort(uint32_t *regs, uint32_t dfar, uint32_t dfsr)
 	return regs;
 
 segfault:
-	_alert("Data abort. PC: %08" PRIx32 " DFAR: %08" PRIx32 " DFSR: %08"
-	       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
+	/* Do not print the abort detail if the security level is high. */
+
+	if (!IS_SECURE_STATE()) {
+		_alert("Data abort. PC: %08" PRIx32 " DFAR: %08" PRIx32 " DFSR: %08"
+		       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
+	}
+
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+	up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_DATAABORT);
+#endif
+
 	PANIC_WITH_REGS("panic", regs);
 	return regs; /* To keep the compiler happy */
 }
@@ -171,14 +184,21 @@ uint32_t *arm_dataabort(uint32_t *regs, uint32_t dfar, uint32_t dfsr)
 	tcb->xcp.regs = regs;
 	up_set_interrupt_context(true);
 
-	/* Crash -- possibly showing diagnostic debug information. */
+	/* Crash -- possibly showing diagnostic debug information, but not
+	 * if the security level is high. */
 
-	_alert("Data abort. PC: %08" PRIx32 " DFAR: %08" PRIx32 " DFSR: %08"
-	       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
+	if (!IS_SECURE_STATE()) {
+		_alert("Data abort. PC: %08" PRIx32 " DFAR: %08" PRIx32 " DFSR: %08"
+		       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
+	}
 
 	if (FSR_FAULT(dfsr) == FSR_FAULT_DEBUG) {
 		arm_dbgmonitor(0, (void *)dfar, regs);
 	} else {
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+		up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_DATAABORT);
+#endif
+
 		PANIC_WITH_REGS("panic", regs);
 	}
 

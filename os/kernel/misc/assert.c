@@ -59,10 +59,15 @@
 #endif
 #include <tinyara/panic_notifier.h>
 #include <tinyara/reboot_notifier.h>
+#include <tinyara/security_level.h>
+#include <tinyara/mm/mm.h>
 #include <tinyara/syslog/syslog.h>
 #include <tinyara/usb/usbdev_trace.h>
 #include <tinyara/mm/kasan.h>
 #include <tinyara/trace.h>
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+#  include <arch/reboot_reason.h>
+#endif
 
 #include <assert.h>
 #include <debug.h>
@@ -881,16 +886,46 @@ void _assert(FAR const char *filename, int linenum,
 
 	syslog_flush();
 
-#ifdef CONFIG_DEBUG_ALERT
-	/* Dump basic info of assertion. */
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+	/* Record the assert as the reboot reason before any (possibly
+	 * silent) handling, like the pre-sync arm_assert() did.  The
+	 * generic path has no architecture-independent fault PC, so only
+	 * the reason code is recorded. */
 
-	dump_assert_info(rtcb, filename, linenum, msg, regs);
+	reboot_reason_try_write_assert(0);
+#endif
+
+#ifdef CONFIG_SECURITY_LEVEL
+	/* Print the security level like the pre-sync arm_assert() did;
+	 * the assert detail information below is not printed when the
+	 * security level is high. */
+
+	_alert("security level: %d\n", get_security_level());
+#endif
+
+#ifdef CONFIG_DEBUG_ALERT
+	/* Dump basic info of assertion, but if the security level is
+	 * high, it is not printed. */
+
+	if (!IS_SECURE_STATE()) {
+		dump_assert_info(rtcb, filename, linenum, msg, regs);
+	}
 #endif
 
 	if (OSINIT_IS_PANIC()) {
-		/* Dump fatal info of assertion. */
+		/* Dump fatal info of assertion, but if the security level
+		 * is high, it is not printed. */
 
-		dump_fatal_info(rtcb, filename, linenum, msg, regs);
+		if (!IS_SECURE_STATE()) {
+			dump_fatal_info(rtcb, filename, linenum, msg, regs);
+
+#ifdef CONFIG_DEBUG_MM
+			/* Check heap corruption like the pre-sync
+			 * arm_assert() did. */
+
+			kmm_checkcorruption();
+#endif
+		}
 
 		panic_notifier_call_chain(PANIC_KERNEL_FINAL, &notifier_data);
 
