@@ -155,6 +155,17 @@
 #define PR_REBOOT_REASON_WRITE  19
 #define PR_REBOOT_REASON_CLEAR  20
 
+/* TizenRT security level prctl() commands.
+ *
+ *  PR_SET_SECURITY_LEVEL
+ *    Re-read the security level from the secure storage slot.
+ *
+ *  PR_GET_SECURITY_LEVEL
+ *    Return the current security level (0 = low, 1 = high).
+ */
+#define PR_SET_SECURITY_LEVEL   21
+#define PR_GET_SECURITY_LEVEL   22
+
 /****************************************************************************
  * Public Type Definitions
  ****************************************************************************/

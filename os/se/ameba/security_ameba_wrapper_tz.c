@@ -32,6 +32,7 @@
 #include <arch/chip/amebad_nsc.h>
 #endif
 #include <device_lock.h>
+#include <debug.h>
 
 static uint8_t *ns_buf = NULL;
 extern void *rtl_set_ns_func(void);

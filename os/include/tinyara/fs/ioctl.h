@@ -133,6 +133,7 @@
 #define _PTPBASE        (0x4700) /* PTP ioctl commands */
 #define _PMBASE         (0x4800) /* TizenRT pm driver ioctl commands */
 #define _COMPBASE       (0x4900) /* compress ioctl commands */
+#define _SECLINKBASE    (0x4a00) /* seclink ioctl commands */
 #define _WLIOCBASE      (0x8b00) /* Wireless modules ioctl network commands */
 
 /* boardctl() commands share the same number space */
@@ -763,6 +764,13 @@
 
 #define _SEIOCVALID(c)     (_IOC_TYPE(c)==_SEIOCBASE)
 #define _SEIOC(nr)         _IOC(_SEIOCBASE,nr)
+
+/* seclink driver ioctl definitions *****************************************/
+
+/* (see include/tinyara/seclink.h */
+
+#define _SECLINKIOCVALID(c)  (_IOC_TYPE(c) == _SECLINKBASE)
+#define _SECLINKIOC(nr)      _IOC(_SECLINKBASE, nr)
 
 /* syslog driver ioctl definitions ******************************************/
 
