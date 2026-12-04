@@ -134,7 +134,7 @@ void lcd_semtake(sem_t *sem)
 		 * the wait was awakened by a signal.
 		 */
 
-		ASSERT(*get_errno_ptr() == EINTR);
+		ASSERT(errno == EINTR);
 	}
 }
 

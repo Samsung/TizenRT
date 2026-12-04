@@ -139,9 +139,9 @@ struct dhcps_pool {
 	_uint32_t lease_timer;
 };
 
-struct list_node {
+struct dhcps_list_node {
 	void *pnode;
-	struct list_node *pnext;
+	struct dhcps_list_node *pnext;
 };
 
 static struct _dhcps_lease dhcps_lease;
@@ -152,7 +152,7 @@ static ip_addr_t server_address;
 static ip_addr_t client_address;
 static ip_addr_t client_address_plus;
 
-static struct list_node *plist;
+static struct dhcps_list_node *plist;
 
 //static _uint8_t offer = 0xFF;
 static bool renew;
@@ -166,8 +166,8 @@ static dhcp_sta_joined_cb g_dhcp_sta_joined = NULL;
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
-static void dhcps_node_insert_to_list(struct list_node **phead, struct list_node *pinsert);
-static void dhcps_node_remove_from_list(struct list_node **phead, struct list_node *pdelete);
+static void dhcps_node_insert_to_list(struct dhcps_list_node **phead, struct dhcps_list_node *pinsert);
+static void dhcps_node_remove_from_list(struct dhcps_list_node **phead, struct dhcps_list_node *pdelete);
 static uint8_t *dhcps_add_msg_type(uint8_t *optptr, uint8_t type);
 static uint8_t *dhcps_add_offer_options(uint8_t *optptr);
 static uint8_t *dhcps_add_end(uint8_t *optptr);
@@ -194,9 +194,9 @@ static void kill_oldest_dhcps_pool(void);
  * @section
  * **/
 
-static void dhcps_node_insert_to_list(struct list_node **phead, struct list_node *pinsert)
+static void dhcps_node_insert_to_list(struct dhcps_list_node **phead, struct dhcps_list_node *pinsert)
 {
-	struct list_node *list = NULL;
+	struct dhcps_list_node *list = NULL;
 	struct dhcps_pool *pdhcps_pool = NULL;
 	struct dhcps_pool *pdhcps_node = NULL;
 
@@ -236,9 +236,9 @@ static void dhcps_node_insert_to_list(struct list_node **phead, struct list_node
  * @return void
  * @section
  * **/
-static void dhcps_node_remove_from_list(struct list_node **phead, struct list_node *pdelete)
+static void dhcps_node_remove_from_list(struct dhcps_list_node **phead, struct dhcps_list_node *pdelete)
 {
-	struct list_node *list = NULL;
+	struct dhcps_list_node *list = NULL;
 
 	list = *phead;
 	if (list == NULL) {
@@ -562,8 +562,8 @@ static int16_t dhcps_parse_msg(struct dhcps_msg *m, u16_t len)
 
 	struct dhcps_pool *pdhcps_pool = NULL;
 
-	struct list_node *pnode = NULL;
-	struct list_node *pback_node = NULL;
+	struct dhcps_list_node *pnode = NULL;
+	struct dhcps_list_node *pback_node = NULL;
 
 	if (memcmp(m->options, magic_cookie, sizeof(magic_cookie)) != 0) {
 		LWIP_DEBUGF(DHCP_DEBUG, ("parse_msg() : cound not parse magic_cookie (ret %d)\n", ret));
@@ -629,7 +629,7 @@ static int16_t dhcps_parse_msg(struct dhcps_msg *m, u16_t len)
 		etharp_add_static_entry(&(IN_ADDR_T(pdhcps_pool->ip)), &mac);
 #endif
 
-		pnode = (struct list_node *)mem_malloc(sizeof(struct list_node));
+		pnode = (struct dhcps_list_node *)mem_malloc(sizeof(struct dhcps_list_node));
 		if (pnode == NULL) {
 			return 0;
 		}
@@ -790,10 +790,10 @@ free_pbuf_and_return:
 #if 0							/* Temporary disabled : Reason - Not used */
 static void kill_oldest_dhcps_pool(void)
 {
-	struct list_node *pre = NULL;
-	struct list_node *p = NULL;
-	struct list_node *minpre = NULL;
-	struct list_node *minp = NULL;
+	struct dhcps_list_node *pre = NULL;
+	struct dhcps_list_node *p = NULL;
+	struct dhcps_list_node *minpre = NULL;
+	struct dhcps_list_node *minp = NULL;
 
 	struct dhcps_pool *pdhcps_pool = NULL;
 	struct dhcps_pool *pmin_pool = NULL;
@@ -966,8 +966,8 @@ err_t dhcps_start(struct netif *netif)
  * **/
 void dhcps_stop(struct netif *netif)
 {
-	struct list_node *pnode = NULL;
-	struct list_node *pback_node = NULL;
+	struct dhcps_list_node *pnode = NULL;
+	struct dhcps_list_node *pback_node = NULL;
 
 	if (netif == NULL || pcb_dhcps == NULL) {
 		LWIP_DEBUGF(DHCP_DEBUG, ("error: netif null\n"));

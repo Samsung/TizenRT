@@ -37,6 +37,7 @@
 
 #include <tinyara/i2c.h>
 
+struct i2c_dev_s;
 struct ist415_config_s;
 struct ist415_ops_s {
 	CODE void (*irq_enable)(struct ist415_config_s *dev);	/* Enables the irq */
