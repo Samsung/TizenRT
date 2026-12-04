@@ -66,6 +66,12 @@
 #ifdef CONFIG_NET
 #include <tinyara/net/net.h>
 #endif
+#ifdef CONFIG_SE
+#include <tinyara/security_hal.h>
+#endif
+#ifdef CONFIG_SECURITY_LEVEL
+#include <tinyara/security_level.h>
+#endif
 
 #ifdef CONFIG_LEGACY_PAGING
 #  include "paging/paging.h"
@@ -342,6 +348,23 @@ static inline void nx_start_application(void)
 	boards_trace_begin();
 	board_late_initialize();
 	boards_trace_end();
+#endif
+
+#ifdef CONFIG_SE
+	/* Register the Secure Element device node before any application
+	 * opens it.  Mirrors the pre-sync os_bringup() placement: after
+	 * board and driver initialization, before the init thread starts.
+	 */
+
+	se_initialize();
+#endif
+
+#ifdef CONFIG_SECURITY_LEVEL
+	/* Load the persisted security level from the secure storage slot,
+	 * which requires the Secure Element registered just above.
+	 */
+
+	set_security_level();
 #endif
 
 #ifdef CONFIG_COREDUMP

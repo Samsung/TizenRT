@@ -65,6 +65,10 @@
 #  include <tinyara/reboot_reason.h>
 #endif
 
+#ifdef CONFIG_SECURITY_LEVEL
+#  include <tinyara/security_level.h>
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -278,6 +282,24 @@ int prctl(int option, ...)
 
 		va_end(ap);
 		return OK;
+	}
+#endif
+
+#ifdef CONFIG_SECURITY_LEVEL
+	case PR_SET_SECURITY_LEVEL:
+	{
+		int ret = set_security_level();
+
+		va_end(ap);
+		return ret;
+	}
+
+	case PR_GET_SECURITY_LEVEL:
+	{
+		int ret = get_security_level();
+
+		va_end(ap);
+		return ret;
 	}
 #endif
 
