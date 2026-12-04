@@ -109,6 +109,12 @@ SRC_TLS_CSRCS = debug.c \
 	  ssl_tls13_server.c \
 	  ssl_tls13_generic.c
 
+# The net module needs the socket stack: tizenrt netdb.h forwards to lwip's
+# whose addrinfo definition is compiled only when the network stack exists
+ifneq ($(CONFIG_NET),y)
+SRC_TLS_CSRCS := $(filter-out net_sockets.c,$(SRC_TLS_CSRCS))
+endif
+
 TLS_CSRCS += $(SRC_CRYPTO_CSRCS) $(SRC_X509_CSRCS) $(SRC_TLS_CSRCS) $(SRC_SEE_CSRCS) ${SRC_ALT_CSRCS} $(SRC_TEST_CSRCS)
 
 # Include PSA files if enabled
