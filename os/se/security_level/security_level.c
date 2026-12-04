@@ -31,6 +31,7 @@
 #include <tinyara/seclink_drv.h>
 #include <tinyara/ss_slot_index.h>
 #include <tinyara/security_level.h>
+#include <debug.h>
 
 /***************************************************************************
  * Pre-processor Definitions

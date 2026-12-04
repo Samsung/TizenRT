@@ -510,6 +510,59 @@ FAR void *up_stack_frame(FAR struct tcb_s *tcb, size_t frame_size);
 
 void up_release_stack(FAR struct tcb_s *dtcb, uint8_t ttype);
 
+#ifdef CONFIG_ARMV8M_TRUSTZONE
+/****************************************************************************
+ * Name: up_init_secure_context
+ *
+ * Description:
+ *
+ *   Initializes the secure context management system.
+ *   A task must allocate and load a context before calling any
+ *   secure side function in the thread mode.
+ *
+ ****************************************************************************/
+
+void up_init_secure_context(void);
+
+/****************************************************************************
+ * Name: up_allocate_secure_context
+ *
+ * Description:
+ *    Allocates a context on the secure side.
+ *    It allocates an Opaque context handle if context is
+ *    successfully allocated, NULL otherwise
+ *
+ * Inputs:
+ *   size: Size of the stack to allocate on secure side.
+ *
+ ****************************************************************************/
+
+void up_allocate_secure_context(TZ_ModuleId_t size);
+
+/****************************************************************************
+ * Name: up_free_secure_context
+ *
+ * Description:
+ *   Frees the given context.
+ *
+ * Inputs:
+ *   handle: Secure context handle corresponding to the context to be freed
+ *
+ ****************************************************************************/
+
+void up_free_secure_context(void);
+
+#else		//CONFIG_ARMV8M_TRUSTZONE
+
+// Adding below defines to prevent errors when vendor code tries to call
+// security API's which are not implemented as they are not required by the
+// architecture. For example ARMV7A does not use NSC based TZ calls.
+
+#define up_allocate_secure_context(size)
+#define up_free_secure_context()
+
+#endif
+
 /****************************************************************************
  * Name: up_switch_context
  *
