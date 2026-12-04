@@ -45,6 +45,7 @@
 #include <tinyara/seclink_drv.h>
 #include <tinyara/security_hal.h>
 #include <tinyara/kmalloc.h>
+#include <debug.h>
 
 #include <stdio.h>
 #include <stdlib.h>

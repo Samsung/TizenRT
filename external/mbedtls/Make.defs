@@ -52,5 +52,11 @@
 
 ifeq ($(CONFIG_NET_SECURITY_TLS),y)
 CONFIGURED_EXT += mbedtls
+else ifeq ($(CONFIG_EXAMPLES_SECLINK_TEST),y)
+# The seclink test app links mbedtls_aes_* directly, but board configs
+# without the network stack cannot keep NET_SECURITY_TLS: it depends on
+# NET_LWIP_NETDB, whose chain needs CONFIG_NET. Build the library for
+# the test even there.
+CONFIGURED_EXT += mbedtls
 endif
 

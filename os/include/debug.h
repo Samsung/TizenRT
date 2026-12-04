@@ -46,6 +46,7 @@
 
 #include <tinyara/config.h>
 #include <tinyara/compiler.h>
+#include <tinyara/security_level.h>
 #include <tinyara/streams.h>
 
 #ifdef CONFIG_ARCH_DEBUG_H
@@ -1408,7 +1409,19 @@
 
 #define LOGM_IDX (0)
 
+/* mfdbg output is suppressed when the security level is high
+ * (restored TizenRT behavior). */
+
+#ifdef CONFIG_SECURITY_LEVEL
+#define mfdbg(format, ...)					\
+	do {							\
+		if (!IS_SECURE_STATE()) {			\
+			_alert(format, ##__VA_ARGS__);		\
+		}						\
+	} while (0)
+#else
 #define mfdbg                  _alert
+#endif
 #define dbg                    _err
 #define dbg_noarg              _err
 #define lldbg                  _err
