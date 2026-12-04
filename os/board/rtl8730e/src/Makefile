@@ -71,6 +71,13 @@ ifeq ($(CONFIG_BOARD_CRASHDUMP),y)
 CSRCS += crashdump.c
 endif
 
+# boardctl support
+ifeq ($(CONFIG_LIB_BOARDCTL),y)
+DEPPATH += --dep-path $(TOPDIR)/board
+VPATH += :$(TOPDIR)/board
+CSRCS += boardctl.c
+endif
+
 include Make.defs
 include component/soc/amebad2/fwlib/ram_common/Make.defs
 include component/soc/amebad2/fwlib/ap_peripheral/Make.defs

@@ -19,6 +19,7 @@
  * Included Files
  ****************************************************************************/
 #include <tinyara/config.h>
+#include <debug.h>
 #include <errno.h>
 #if defined(CONFIG_LCD_ST7785)
 #include <tinyara/lcd/st7785.h>
