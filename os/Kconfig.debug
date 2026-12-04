@@ -522,6 +522,13 @@ config DEBUG_WIFICSI_INFO
 	---help---
 		Enable WIFI CSI informational debug SYSLOG output.
 
+config DEBUG_WIFICSI_FUNC_TRACE
+	bool "WIFI CSI Function Trace Output"
+	default n
+	depends on DEBUG_VERBOSE
+	---help---
+		Enable WIFI CSI function entry/exit trace SYSLOG output.
+
 endif #DEBUG_WIFICSI
 
 comment "Framework Debug Options"
