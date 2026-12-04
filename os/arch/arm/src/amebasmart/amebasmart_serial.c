@@ -578,6 +578,7 @@ static int rtl8730e_log_uart_irq(void *Data)
 	if ((txempty_en == 0x4 && (reg_lsr & LOGUART_BIT_TP4F_EMPTY)) || (reg_lsr & LOGUART_BIT_TP4F_NOT_FULL)) {
 		uart_xmitchars(&CONSOLE_DEV);
 	}
+
 	return 0;
 }
 
@@ -772,15 +773,16 @@ static void rtl8730e_log_up_txint(struct uart_dev_s *dev, bool enable)
 {
 	struct rtl8730e_up_dev_s *priv = (struct rtl8730e_up_dev_s *)dev->priv;
 	DEBUGASSERT(priv);
+	irqstate_t flags = enter_critical_section();
+
 	priv->txint_enable = enable;
 #ifdef CONFIG_PM
-	irqstate_t flags = enter_critical_section();
 	if (log_uart_active_state != enable) {	/* State has changed */
 		bsp_pm_domain_control(BSP_UART_DRV, enable);
 		log_uart_active_state = enable;
 	}
-	leave_critical_section(flags);
 #endif
+
 	if (enable) {
 		LOGUART_INTConfig(LOGUART_DEV, LOGUART_TX_EMPTY_PATH_4_INTR, ENABLE);
 		//LOGUART_RxCmd(LOGUART_DEV, ENABLE);
@@ -788,6 +790,8 @@ static void rtl8730e_log_up_txint(struct uart_dev_s *dev, bool enable)
 		LOGUART_INTConfig(LOGUART_DEV, LOGUART_TX_EMPTY_PATH_4_INTR, DISABLE);
 		//LOGUART_RxCmd(LOGUART_DEV, DISABLE);
 	}
+
+	leave_critical_section(flags);
 }
 
 /****************************************************************************
