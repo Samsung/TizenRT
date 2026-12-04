@@ -35,9 +35,9 @@ function user_binary_signing()
 #
 ############################################################################
 if [ "$1" == "kernel" ];then
-	kernel_binary_signing;
+	kernel_binary_signing || exit $?
 elif [ "$1" == "user" ];then
-	user_binary_signing;
+	user_binary_signing || exit $?
 else
 	echo "Error : Not supported Binary Type"
 	exit 1
