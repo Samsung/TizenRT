@@ -298,3 +298,19 @@ int kthread_create(FAR const char *name, int priority,
 	return kthread_create_with_stack(name, priority,
 	                                 NULL, stack_size, entry, argv);
 }
+
+/****************************************************************************
+ * Name: kernel_thread
+ *
+ * Description:
+ *   TizenRT legacy API kept for the vendor drivers (audio/ndp120, input,
+ *   lcd, binary manager ...).  It is the historical name of
+ *   kthread_create() with the same prototype (TD-BUILD-02).
+ *
+ ****************************************************************************/
+
+int kernel_thread(FAR const char *name, int priority, int stack_size,
+                  main_t entry, FAR char *const argv[])
+{
+	return kthread_create(name, priority, stack_size, entry, argv);
+}

@@ -81,6 +81,20 @@ endif
 
 USERLIBS += $(LIBRARIES_DIR)$(DELIM)libexternal$(LIBEXT)
 
+# Add libm for user-space math (NuttX 12.13 ships it as a separate
+# archive; the common-binary link pulls it in through USERLIBS).  With
+# CONFIG_LIBM_TOOLCHAIN the toolchain newlib libm is passed separately
+# via $(LIBSUPM) instead.
+
+ifeq ($(CONFIG_LIBM),y)
+ifneq ($(CONFIG_LIBM_TOOLCHAIN),y)
+USERLIBS += $(LIBRARIES_DIR)$(DELIM)libm$(LIBEXT)
+# The kernel image also needs libm (mipi_lcd sqrtf etc.); NuttX 12.13
+# ships libm as a separate archive (TD-BUILD-02).
+TINYARALIBS += $(LIBRARIES_DIR)$(DELIM)libm$(LIBEXT)
+endif
+endif
+
 # Add libraries for iotivity support
 
 ifeq ($(CONFIG_ENABLE_IOTIVITY),y)
@@ -89,6 +103,10 @@ endif
 
 # Add library for application support.
 USERLIBS += $(LIBRARIES_DIR)$(DELIM)libapps$(LIBEXT)
+
+# Add library for framework support (TizenRT)
+
+USERLIBS += $(LIBRARIES_DIR)$(DELIM)libframework$(LIBEXT)
 
 # Add libraries for network support
 

@@ -81,7 +81,7 @@ static int ist415_cmd(struct touchscreen_s *upper, int argc, char **argv);
 static int ist415_suspend_device(struct touchscreen_s *upper);
 static int ist415_resume_device(struct touchscreen_s *upper);
 static int ist415_process_event(struct ist415_dev_s *dev);
-static void ist415_timer_handler(int argc, uint32_t arg1);
+static void ist415_timer_handler(wdparm_t arg);
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -517,7 +517,7 @@ static void ist415_power_off(struct ist415_dev_s *dev)
 
 	ist415vdbg("%s\n", __func__);
 	
-	DEBUGASSERT(dev)
+	DEBUGASSERT(dev);
 
 	dev->pre_enable = dev->enable;
 
@@ -689,7 +689,7 @@ static void ist415_lockup_work(struct ist415_dev_s *dev)
 
 	dev->alive_retry = 0;
 	dev->scan_count = scan_count;
-	(void)wd_start(dev->wdog, MSEC2TICK(IST415_LOOKUP_MS), (wdentry_t)ist415_timer_handler, 1, (uint32_t)dev);
+	(void)wd_start(dev->wdog, MSEC2TICK(IST415_LOOKUP_MS), ist415_timer_handler, (wdparm_t)dev);
 
 	return;
 
@@ -730,7 +730,7 @@ retry_handler:
 
 		sem_post(&dev->sem);		
 	} else {
-		(void)wd_start(dev->wdog, MSEC2TICK(IST415_LOOKUP_RETRY_MS), (wdentry_t)ist415_timer_handler, 1, (uint32_t)dev);
+		(void)wd_start(dev->wdog, MSEC2TICK(IST415_LOOKUP_RETRY_MS), ist415_timer_handler, (wdparm_t)dev);
 	}
 }
 
@@ -738,9 +738,9 @@ retry_handler:
  * Name: ist415_timer_handler
  ****************************************************************************/
 
-static void ist415_timer_handler(int argc, uint32_t arg1)
+static void ist415_timer_handler(wdparm_t arg)
 {
-	struct ist415_dev_s *dev = (struct ist415_dev_s *)arg1;
+	struct ist415_dev_s *dev = (struct ist415_dev_s *)arg;
 
 	work_queue(HPWORK, &dev->work, (worker_t)ist415_lockup_work, dev, 0);
 }
@@ -1139,7 +1139,7 @@ void ist415_start(struct ist415_dev_s *dev)
 	uint8_t mode;
 	int ret = 0;
 
-	if (wd_start(dev->wdog, MSEC2TICK(IST415_LOOKUP_MS), (wdentry_t)ist415_timer_handler, 1, (uint32_t)dev) != OK) {
+	if (wd_start(dev->wdog, MSEC2TICK(IST415_LOOKUP_MS), ist415_timer_handler, (wdparm_t)dev) != OK) {
 		ist415dbg("Fail to start ist415 wdog, errno : %d\n", get_errno());
 	}
 
@@ -1285,7 +1285,11 @@ int ist415_initialize(const char *path, struct i2c_dev_s *i2c, struct ist415_con
 		ist415vdbg("Get info success\n");
 	}
 
-	dev->wdog = wd_create();
+	dev->wdog = (FAR struct wdog_s *)kmm_zalloc(sizeof(struct wdog_s));
+	if (!dev->wdog) {
+		ist415dbg("Fail to create ist415 wdog\n");
+		goto cleanup_task;
+	}
 	ist415_start(dev);
 
 	upper = (struct touchscreen_s *)kmm_zalloc(sizeof(struct touchscreen_s));
@@ -1307,7 +1311,11 @@ cleanup_all:
 	kmm_free(upper);
 cleanup_wd:
 	ist415_disable(dev);
-	wd_delete(dev->wdog);
+	if (dev->wdog) {
+		wd_cancel(dev->wdog);
+		kmm_free(dev->wdog);
+		dev->wdog = NULL;
+	}
 cleanup_task:
 	task_delete(dev->pid);
 cleanup_sems_mem:

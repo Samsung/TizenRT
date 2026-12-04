@@ -44,6 +44,7 @@
 #include <tinyara/config.h>
 
 #include <assert.h>
+#include <debug.h>
 #include <sched.h>
 
 #include <tinyara/arch.h>
@@ -60,6 +61,10 @@ static void checkcorruption_handler(FAR struct mm_allocnode_s *node,
                                     FAR void *arg)
 {
 	size_t nodesize = MM_SIZEOF_NODE(node);
+
+	/* Early-boot diagnostic: direct UART output, see kernel/misc/assert.c */
+	lowsyslog("<CC>node=%08x size=%u alloc=%d\n", (unsigned)(uintptr_t)node,
+		  (unsigned)nodesize, MM_NODE_IS_ALLOC(node) ? 1 : 0);
 
 	if (MM_NODE_IS_ALLOC(node)) {
 		ASSERT(nodesize >= MM_SIZEOF_ALLOCNODE);

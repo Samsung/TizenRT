@@ -67,6 +67,10 @@ VPATH = .
 BINFMT_CSRCS  = binfmt_globals.c binfmt_initialize.c binfmt_register.c binfmt_unregister.c
 BINFMT_CSRCS += binfmt_loadmodule.c binfmt_unloadmodule.c binfmt_execmodule.c
 BINFMT_CSRCS += binfmt_exec.c binfmt_copyargv.c binfmt_copyactions.c binfmt_dumpmodule.c
+# TizenRT 4.0 kept the load-binary helpers (used by binary manager and the
+# ELF/XIP loaders); NuttX 12.13 dropped them from the default list
+# (TD-BUILD-02).
+BINFMT_CSRCS += binfmt_loadbinary.c binfmt_arch_apis.c
 
 ifeq ($(CONFIG_BINFMT_LOADABLE),y)
 BINFMT_CSRCS += binfmt_exit.c
@@ -74,6 +78,12 @@ endif
 
 ifeq ($(CONFIG_LIBC_EXECFUNCS),y)
 BINFMT_CSRCS += binfmt_execsymtab.c
+endif
+
+# Application page table support (used by binfmt_arch_apis);
+# NuttX 12.13 dropped it from the list (TD-BUILD-02).
+ifeq ($(CONFIG_ARCH_USE_MMU),y)
+BINFMT_CSRCS += binfmt_pgtable.c
 endif
 
 # Builtin application interfaces
@@ -97,6 +107,7 @@ endif
 # Add configured binary modules
 
 include libnxflat/Make.defs
+include libxipelf/Make.defs
 
 CFLAGS += ${INCDIR_PREFIX}$(TOPDIR)$(DELIM)kernel
 

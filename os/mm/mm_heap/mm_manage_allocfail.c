@@ -112,6 +112,11 @@ void mm_manage_alloc_fail_dump(struct mm_heap_s *heap, int startidx, int endidx,
 	abort_mode = true;
 #endif
 
+	/* Early-boot diagnostic: direct UART output, see mm_check_heap_corruption */
+	lowsyslog("<AF>heap=%08x type=%s size=%u align=%u\n",
+		  (unsigned)(uintptr_t)heap,
+		  (heap_type == KERNEL_HEAP) ? "K" : "U", (unsigned)size, (unsigned)align);
+
 	mfdbg("Allocation failed from %s heap.\n", (heap_type == KERNEL_HEAP) ? KERNEL_STR : USER_STR);
 	mfdbg(" - requested size %u\n", size);
 	if (align) {

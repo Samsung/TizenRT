@@ -27,6 +27,7 @@
 #include <tinyara/mm/mm.h>
 #include <tinyara/kmalloc.h>
 #include <tinyara/binfmt/binfmt.h>
+#include <tinyara/sched.h>
 #include <tinyara/mmu.h>
 
 #include "binfmt.h"

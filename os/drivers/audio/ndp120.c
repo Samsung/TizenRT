@@ -68,6 +68,10 @@
  * Included Files
  ****************************************************************************/
 
+/* NuttX 12.13 sync: the legacy dbg()/auddbg() macros are no longer
+ * pulled in transitively by these headers; include debug.h explicitly
+ * (TD-BUILD-02). */
+#include <debug.h>
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -1146,8 +1150,10 @@ FAR struct audio_lowerhalf_s *ndp120_lowerhalf_initialize(FAR struct spi_dev_s *
 	}
 
 	if (ret != OK) {
+#ifdef CONFIG_PM
 		pm_domain_unregister(priv->pm_domain);
 		g_ndp120 = NULL;
+#endif
 		free(priv);
 		return NULL;
 	}
@@ -1171,7 +1177,7 @@ void ndp120_semtake(struct ndp120_dev_s *dev)
 		 * the wait was awakened by a signal.
 		 */
 
-		ASSERT(*get_errno_ptr() == EINTR);
+		ASSERT(errno == EINTR);
 	}
 }
 

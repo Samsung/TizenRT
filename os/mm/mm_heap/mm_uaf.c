@@ -142,10 +142,14 @@ void mm_uaf_verify(struct mm_freenode_s *node)
 		return;
 	}
 
+	/* Early-boot diagnostic: direct UART output, see mm_check_heap_corruption */
+	lowsyslog("<UAF>node=%08x size=%u\n", (unsigned)(uintptr_t)node, (unsigned)node->size);
 	heap_dbg("#########################################################################################\n");
 	mfdbg("ERROR: Use after free detected.\n");
 	mm_dump_node((struct mm_allocnode_s *)node, "FREE NODE");
-	mm_dump_heap_region((uint32_t)node, (uint32_t)node + node->size);
+	/* Full dump can fault before the logtask is up; print the range only. */
+	lowsyslog("<UAF>dump suppressed, node=%08x..%08x\n",
+		  (unsigned)(uintptr_t)node, (unsigned)(uintptr_t)node + node->size);
 
 #ifdef CONFIG_DEBUG_MM_UAF_PANIC
 	PANIC();

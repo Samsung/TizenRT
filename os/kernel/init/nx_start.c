@@ -524,6 +524,8 @@ void nx_start(void)
 
 	sinfo("Entry\n");
 
+	lowsyslog("<NX1>\n");
+
 	/* Boot up is complete */
 
 	g_nx_initstate = OSINIT_BOOT;
@@ -546,6 +548,8 @@ void nx_start(void)
 
 	drivers_early_initialize();
 
+	lowsyslog("<NX2>");
+
 	sched_trace_begin();
 
 	/* Initialize RTOS facilities *********************************************/
@@ -555,6 +559,8 @@ void nx_start(void)
 	 */
 
 	nxsem_initialize();
+
+	lowsyslog("<Na>");
 
 #if defined(MM_KERNEL_USRHEAP_INIT) || defined(CONFIG_MM_KERNEL_HEAP) || \
     defined(CONFIG_MM_PGALLOC)
@@ -579,7 +585,9 @@ void nx_start(void)
 		 */
 
 		up_allocate_kheap(&heap_start, &heap_size);
+		lowsyslog("<Nb>kheap=%08x+%08x\n", (unsigned)(uintptr_t)heap_start, (unsigned)heap_size);
 		kmm_initialize(heap_start, heap_size);
+		lowsyslog("<Nb2>");
 #endif
 
 #ifdef CONFIG_MM_PGALLOC
@@ -590,6 +598,21 @@ void nx_start(void)
 
 		up_allocate_pgheap(&heap_start, &heap_size);
 		mm_pginitialize(heap_start, heap_size);
+#endif
+
+#if defined(CONFIG_APP_BINARY_SEPARATION) && !defined(MM_KERNEL_USRHEAP_INIT) && \
+	!(defined(CONFIG_BUILD_PROTECTED) && defined(CONFIG_NUTTX_USERSPACE) && (CONFIG_NUTTX_USERSPACE) != 0)
+		/* TizenRT binary-separation: there is no MM_KERNEL_USRHEAP_INIT
+		 * block and no userspace image, so USR_HEAP (= g_mmheap, the base
+		 * heap behind kumm_*/umm_*/BASE_HEAP) is never initialized by the
+		 * common nx_start code.  Initialize it once, on its own band
+		 * (see up_allocate_heap in amebasmart_allocateheap.c).  At app
+		 * load time binfmt re-points USR_HEAP to the per-binary heap. */
+		if (USR_HEAP == NULL) {
+			up_allocate_heap(&heap_start, &heap_size);
+			lowsyslog("<Um>umm=%08x+%08x\n", (unsigned)(uintptr_t)heap_start, (unsigned)heap_size);
+			umm_initialize(heap_start, heap_size);
+		}
 #endif
 	}
 #endif
@@ -624,9 +647,13 @@ void nx_start(void)
 
 	g_npidhash = i;
 
+	lowsyslog("<Nc>");
+
 	/* IDLE Group Initialization **********************************************/
 
 	idle_group_initialize();
+
+	lowsyslog("<Nd>");
 
 	g_lastpid = CONFIG_SMP_NCPUS - 1;
 
@@ -639,6 +666,7 @@ void nx_start(void)
 
 	task_initialize();
 
+	lowsyslog("<Ne>");
 	/* Initialize the instrument function */
 
 	instrument_initialize();
@@ -647,39 +675,51 @@ void nx_start(void)
 
 	fs_initialize();
 
+	lowsyslog("<Nf>");
 	/* Initialize the interrupt handling subsystem (if included) */
 
 	irq_initialize();
 
+	lowsyslog("<Ng>");
 	/* Initialize the POSIX timer facility (if included in the link) */
 
+	lowsyslog("<Ct>");
 	clock_initialize();
+	lowsyslog("<Ct2>");
 
+	lowsyslog("<Nh>");
 #ifndef CONFIG_DISABLE_POSIX_TIMERS
+	lowsyslog("<T1>");
 	timer_initialize();
+	lowsyslog("<T2>");
 #endif
 
 	/* Initialize the signal facility (if in link) */
 
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
+	lowsyslog("<S1>");
 	nxsig_initialize();
+	lowsyslog("<S2>");
 #endif
 
 #if !defined(CONFIG_DISABLE_MQUEUE) || !defined(CONFIG_DISABLE_MQUEUE_SYSV)
 	/* Initialize the named message queue facility (if in link) */
 
+	lowsyslog("<M1>");
 	nxmq_initialize();
+	lowsyslog("<M2>");
 #endif
 
 #ifdef CONFIG_NET
 	/* Initialize the networking system */
-
+	lowsyslog("<N1>");
 	net_initialize();
+	lowsyslog("<N2>");
 #endif
 
 #ifndef CONFIG_BINFMT_DISABLE
 	/* Initialize the binfmt system */
-
+	lowsyslog("<B1>");
 	binfmt_initialize();
 #endif
 
@@ -691,11 +731,17 @@ void nx_start(void)
 	 * that are different for each  processor and hardware platform.
 	 */
 
+	lowsyslog("<NX3>");
+
 	up_initialize();
+
+	lowsyslog("<NX4>");
 
 	/* Initialize common drivers */
 
 	drivers_initialize();
+
+	lowsyslog("<NX5>usr=%08x\n", (unsigned)(uintptr_t)USR_HEAP);
 
 #ifdef CONFIG_BOARD_EARLY_INITIALIZE
 	/* Call the board-specific up_initialize() extension to support
@@ -734,6 +780,7 @@ void nx_start(void)
 
 			DEBUGVERIFY(group_setupidlefiles());
 		}
+		lowsyslog("<I%d>", (int)i);
 	}
 
 #ifdef CONFIG_SMP
@@ -745,7 +792,11 @@ void nx_start(void)
 
 	/* Then start the other CPUs */
 
+	lowsyslog("<NX6>");
+
 	DEBUGVERIFY(nx_smp_start());
+
+	lowsyslog("<NX7>");
 
 #endif /* CONFIG_SMP */
 
@@ -759,6 +810,8 @@ void nx_start(void)
 	/* Create initial tasks and bring-up the system */
 
 	DEBUGVERIFY(nx_bringup());
+
+	lowsyslog("<NX8>\n");
 
 	/* Enter to idleloop */
 

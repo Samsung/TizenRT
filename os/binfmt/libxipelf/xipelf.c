@@ -19,6 +19,9 @@
 #include <fcntl.h>
 
 #include <tinyara/mm/mm.h>
+/* sizeof(struct mm_heap_s) for the app-heap bookkeeping; NuttX 12.13
+ * keeps the struct incomplete in the public header (TD-BUILD-02). */
+#include "../../mm/mm_heap/mm.h"
 
 #include "binary_manager/binary_manager_internal.h"
 
@@ -123,8 +126,8 @@ static int xipelf_loadbinary(FAR struct binary_s *binp)
 		close(filfd);
 	}
 
-	binp->sections[BIN_TEXT] = (uint32_t)uspace.text_start;
-	binp->flash_region_start = (uint32_t)uspace.text_start - uspace_offset + 4;
+	binp->sections[BIN_TEXT] = (uint32_t)uspace.us_textstart;
+	binp->flash_region_start = (uint32_t)uspace.us_textstart - uspace_offset + 4;
 	binp->flash_region_end = (uint32_t)uspace.flash_end;
 	binp->ram_region_start = (uint32_t)uspace.ram_start;
 	binp->ram_region_end = (uint32_t)uspace.ram_end;
@@ -137,30 +140,30 @@ static int xipelf_loadbinary(FAR struct binary_s *binp)
 #endif
 
 	/* zero out the bss... */
-	for (uint8_t *bss = uspace.bss_start; bss < (uint8_t *)uspace.bss_end; bss++) {
+	for (uint8_t *bss = (uint8_t *)uspace.us_bssstart; bss < (uint8_t *)uspace.us_bssend; bss++) {
 		*bss = 0x00;
 	}
 
-	binp->sections[BIN_BSS] = (uint32_t)uspace.bss_start;
-	binp->sizes[BIN_BSS] = uspace.bss_end - uspace.bss_start;
+	binp->sections[BIN_BSS] = (uint32_t)uspace.us_bssstart;
+	binp->sizes[BIN_BSS] = uspace.us_bssend - uspace.us_bssstart;
 
 	/* copy the data... */
-	uint8_t *orig_data = uspace.data_start_in_flash;
-	for (uint8_t *data = uspace.data_start_in_ram; data < (uint8_t *)uspace.data_end_in_ram; data++) {
+	uint8_t *orig_data = (uint8_t *)uspace.us_datasource;
+	for (uint8_t *data = (uint8_t *)uspace.us_datastart; data < (uint8_t *)uspace.us_dataend; data++) {
 		*data = *orig_data;
 		orig_data++;
 	}
 	
-	binp->sections[BIN_DATA] = (uint32_t)uspace.data_start_in_ram;
-	binp->sizes[BIN_DATA] = uspace.data_end_in_ram - uspace.data_start_in_ram;
+	binp->sections[BIN_DATA] = (uint32_t)uspace.us_datastart;
+	binp->sizes[BIN_DATA] = uspace.us_dataend - uspace.us_datastart;
 
 	/* all the required setup is done, lets just populate them in binp structure */
 
 	/* Allocate Heap... */
 	binp->sections[BIN_HEAP] = (uint32_t)uspace.heap_start;
-	binp->sizes[BIN_HEAP] = uspace.heap_end - uspace.heap_start - sizeof(struct mm_heap_s);
+	binp->sizes[BIN_HEAP] = (uint32_t)uspace.us_heapend - (uint32_t)uspace.heap_start - sizeof(struct mm_heap_s);
 
-	binp->sections[BIN_DATA] = (uint32_t)uspace.data_start_in_ram;
+	binp->sections[BIN_DATA] = (uint32_t)uspace.us_datastart;
 
 	binp->entrypt = (main_t)uspace.entry;
 

@@ -20,3 +20,14 @@ config SYSTEM_PREAPP_STACKSIZE
 		that is started as soon as the OS completes its initialization.
 
 endif
+
+config USER_ENTRYPOINT
+	string "Builtin application to auto-start at boot"
+	default ""
+	---help---
+		Name of a builtin application that preapp_start() launches as
+		a task right after the system services have come up.  The name
+		is the one registered in the builtin table (the TASH command
+		name, e.g. "hello", "helloxx" or "ostest"); the legacy
+		CONFIG_ENTRY_xxxx selection of TizenRT 4.0 is replaced by this
+		single knob.  Leave empty to auto-start nothing.

@@ -42,6 +42,9 @@ CSRCS += task_activate.c task_start.c task_delete.c task_exit.c
 CSRCS += task_exithook.c task_getgroup.c task_getpid.c task_prctl.c
 CSRCS += task_recover.c task_restart.c task_spawnparms.c task_cancelpt.c
 CSRCS += task_terminate.c task_gettid.c exit.c task_join.c
+# TizenRT task_terminate_unloaded() used by the binary manager;
+# NuttX 12.13 dropped it from the list (TD-BUILD-02).
+CSRCS += task_terminate_unloaded.c
 
 ifeq ($(CONFIG_SCHED_HAVE_PARENT),y)
 CSRCS += task_getppid.c task_reparent.c

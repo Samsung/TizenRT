@@ -55,6 +55,8 @@
 #include <tinyara/arch.h>
 #include <tinyara/fs/fs.h>
 #include <tinyara/kmalloc.h>
+#include <tinyara/mm/mm.h>
+#include "../mm/mm_heap/mm.h"
 #include <tinyara/sched.h>
 #include <sched/sched.h>
 #include <task/spawn.h>
@@ -192,6 +194,37 @@ int exec_module(FAR struct binary_s *binp,
 #endif
 
 	binfo("Executing %s\n", filename);
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Initialize the binary's own heap (legacy TizenRT binary separation).
+	 * The mm_heap_s allocator object lives at the start of the BIN_HEAP
+	 * section; the first 4 bytes of the binary's .data section (the
+	 * .us_heap slot = the user-side libc's g_mmheap) must hold a pointer
+	 * to it.  Without this the first user malloc() dereferences a NULL
+	 * heap pointer and aborts. */
+
+	if (binp->sections[BIN_HEAP] != 0) {
+		struct mm_heap_config_s heapcfg;
+
+		memset(&heapcfg, 0, sizeof(heapcfg));
+		heapcfg.name  = binp->bin_name;
+		heapcfg.start = (FAR void *)(uintptr_t)binp->sections[BIN_HEAP];
+		heapcfg.size  = binp->sizes[BIN_HEAP];
+
+		binp->uheap = mm_initialize_heap(&heapcfg);
+		if (binp->uheap == NULL) {
+			berr("ERROR: Failed to init heap for %s\n", filename);
+			return -ENOMEM;
+		}
+
+		/* The first 4 bytes of the data section of the binary must
+		 * contain a pointer to the binary's mm_heap object (the
+		 * .us_heap slot = the user-side libc's g_mmheap). */
+
+		*(FAR uint32_t *)(binp->sections[BIN_DATA]) =
+		  (uint32_t)(uintptr_t)binp->uheap;
+	}
+#endif
 
 	/* Allocate a TCB for the new task. */
 

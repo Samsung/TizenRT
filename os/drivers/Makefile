@@ -73,6 +73,9 @@ include analog/Make.defs
 include audio/Make.defs
 include bch/Make.defs
 include crypto/Make.defs
+# TizenRT 4.0 GPIO character driver (CONFIG_GPIO); NuttX 12.13 moved
+# GPIO support but this board code still registers /dev/gpio (TD-BUILD-02).
+include gpio/Make.defs
 include i2c/Make.defs
 include i2s/Make.defs
 include input/Make.defs

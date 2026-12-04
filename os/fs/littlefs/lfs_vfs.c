@@ -181,7 +181,7 @@ void littlefs_semtake(FAR struct littlefs_mountpt_s *fs)
 		 * the wait was awakened by a signal.
 		 */
 
-		ASSERT(*get_errno_ptr() == EINTR);
+		ASSERT(errno == EINTR);
 	}
 
 	fs->sem_cancelstate = cancelstate;
@@ -941,7 +941,7 @@ static int littlefs_lock(FAR const struct lfs_config *c)
 		 * the wait was awakened by a signal.
 		 */
 
-		ASSERT(*get_errno_ptr() == EINTR);
+		ASSERT(errno == EINTR);
 	}
 
 	fs->sem_ops_cancelstate = cancelstate;

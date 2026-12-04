@@ -324,6 +324,39 @@ int nxflat_initialize(void);
 void nxflat_uninitialize(void);
 #endif
 
+#ifdef CONFIG_XIP_ELF
+/****************************************************************************
+ * Name: xipelf_initialize
+ *
+ * Description:
+ *   In order to use the XIP ELF binary format, this function must be called
+ *   during system initialization to register the XIP ELF binary format.
+ *   This is a TizenRT extension: loadable binaries (.trpk) executed in
+ *   place from flash are loaded through this handler.
+ *
+ * Returned Value:
+ *   This is a NuttX internal function so it follows the convention that
+ *   0 (OK) is returned on success and a negated errno is returned on
+ *   failure.
+ *
+ ****************************************************************************/
+
+int xipelf_initialize(void);
+
+/****************************************************************************
+ * Name: xipelf_uninitialize
+ *
+ * Description:
+ *   Unregister the XIP ELF binary loader
+ *
+ * Returned Value:
+ *   None
+ *
+ ****************************************************************************/
+
+void xipelf_uninitialize(void);
+#endif
+
 #undef EXTERN
 #if defined(__cplusplus)
 }

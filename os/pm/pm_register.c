@@ -55,6 +55,11 @@
  ****************************************************************************/
 
 #include <tinyara/config.h>
+/* NuttX 12.13: enter_critical_section()/leave_critical_section() are
+ * provided as (traceable) wrappers or macros via tinyara/irq.h; the
+ * plain declaration the old kernel exported is gone, so include it
+ * (TD-BUILD-02). */
+#include <tinyara/irq.h>
 #include <tinyara/queue.h>
 #include <assert.h>
 #include <tinyara/pm/pm.h>

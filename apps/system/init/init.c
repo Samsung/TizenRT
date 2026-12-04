@@ -20,6 +20,10 @@
  ****************************************************************************/
 #include <stdio.h>
 #include <tinyara/config.h>
+#if defined(CONFIG_BUILTIN_APPS) && defined(CONFIG_USER_ENTRYPOINT)
+#include <sched.h>
+#include <string.h>
+#endif
 #ifdef CONFIG_SCHED_USRWORK
 #include <tinyara/wqueue.h>
 #endif
@@ -100,6 +104,47 @@ static void tash_register_cmds(void)
 }
 #endif							/* CONFIG_TASH */
 
+#if defined(CONFIG_BUILTIN_APPS) && defined(CONFIG_USER_ENTRYPOINT)
+/****************************************************************************
+ * Name: start_user_entrypoint
+ *
+ * Description:
+ *   Generic boot-application selector (the replacement for the legacy
+ *   TizenRT 4.0 CONFIG_ENTRY_xxxx entry-point choice in this port).  It
+ *   launches the builtin application named by CONFIG_USER_ENTRYPOINT --
+ *   either by its TASH command name ("hello") or by its entry function
+ *   name ("hello_main") -- as an asynchronous task, with the priority and
+ *   the stack size registered in the builtin table.
+ *
+ ****************************************************************************/
+
+static void start_user_entrypoint(void)
+{
+	const builtin_info_t *b;
+
+	for (b = builtin_list; b->name != NULL; b++) {
+		size_t len = strlen(b->name);
+
+		if ((strcmp(CONFIG_USER_ENTRYPOINT, b->name) == 0) ||
+			(strncmp(CONFIG_USER_ENTRYPOINT, b->name, len) == 0 &&
+			 strcmp(CONFIG_USER_ENTRYPOINT + len, "_main") == 0)) {
+			char *app_argv[] = { NULL };
+			int ret;
+
+			ret = task_create(b->name, b->priority, b->stacksize,
+			                  (main_t)b->entry, app_argv);
+			if (ret < 0) {
+				printf("init: failed to start '%s' at boot\n", b->name);
+			}
+			return;
+		}
+	}
+
+	printf("init: USER_ENTRYPOINT '%s' is not a builtin app\n",
+	       CONFIG_USER_ENTRYPOINT);
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -110,6 +155,7 @@ int main(int argc, FAR char *argv[])
 int preapp_start(int argc, char *argv[])
 #endif
 {
+	printf("<P1>\n");
 #if defined(CONFIG_SCHED_USRWORK) || defined(CONFIG_TASH) ||\
 	defined(CONFIG_MEDIA) || defined(CONFIG_PREFERENCE)
 	int ret;
@@ -167,6 +213,15 @@ int preapp_start(int argc, char *argv[])
 
 #if defined(CONFIG_BLE_MANAGER)
 	(void)blemgr_run_msghandler();
+#endif
+
+#if defined(CONFIG_BUILTIN_APPS) && defined(CONFIG_USER_ENTRYPOINT)
+	/* Auto-start the builtin application selected by CONFIG_USER_ENTRYPOINT
+	 * (runs asynchronously, so the TASH console stays usable) */
+
+	if (CONFIG_USER_ENTRYPOINT[0] != '\0') {
+		start_user_entrypoint();
+	}
 #endif
 
 /***********************************************************************************

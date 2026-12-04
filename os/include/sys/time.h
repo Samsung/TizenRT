@@ -145,12 +145,10 @@
 
 typedef clock_t hrtime_t;
 
-/* struct timeval represents time as seconds plus microseconds */
-
-struct timeval {
-	time_t tv_sec;         /* Seconds */
-	long tv_usec;          /* Microseconds */
-};
+/* struct timeval represents time as seconds plus microseconds.
+ * TizenRT NuttX 12.13 sync: definition moved to <time.h> (which is
+ * included above) to keep <ctime>/C++ headers self-sufficient.
+ */
 
 /* Type of the second argument to `getitimer' and
  * the second and third arguments `setitimer'.

@@ -176,7 +176,7 @@ static int touch_close(FAR struct file *filep)
 		(void)touch_semtake(&priv->pollsem, false);
 		for (int i = 0; i < CONFIG_TOUCH_NPOLLWAITERS; i++) {
 			struct pollfd *fds = priv->fds[i];
-			if (fds && (FAR struct file *)fds->filep == filep) {
+			if (fds && (FAR struct file *)fds->arg == filep) {
 				priv->fds[i] = NULL;
 			}
 		}
@@ -346,10 +346,7 @@ void touch_pollnotify(FAR struct touchscreen_s *dev, pollevent_t eventset)
 	for (itr = 0; itr < CONFIG_TOUCH_NPOLLWAITERS; itr++) {
 		struct pollfd *fds = dev->fds[itr];
 		if (fds) {
-			fds->revents |= (fds->events & eventset);
-			if (fds->revents != 0) {
-				sem_post(fds->sem);
-			}
+			poll_notify(&dev->fds[itr], 1, eventset);
 		}
 	}
 }
@@ -387,14 +384,14 @@ int touch_poll(FAR struct file *filep, FAR struct pollfd *fds, bool setup)
 				/* Bind the poll structure and this slot */
 				priv->fds[i] = fds;
 				fds->priv = &priv->fds[i];
-				fds->filep = (void *)filep;
+				fds->arg = (FAR void *)filep;
 				break;
 			}
 		}
 
 		if (i >= CONFIG_TOUCH_NPOLLWAITERS) {
 			fds->priv = NULL;
-			fds->filep = NULL;
+			fds->arg = NULL;
 			ret = -EBUSY;
 			goto errout;
 		}
@@ -415,7 +412,7 @@ int touch_poll(FAR struct file *filep, FAR struct pollfd *fds, bool setup)
 		/* Remove all memory of the poll setup */
 		*slot = NULL;
 		fds->priv = NULL;
-		fds->filep = NULL;
+		fds->arg = NULL;
 	}
 errout:
 	touch_semgive(&priv->pollsem);

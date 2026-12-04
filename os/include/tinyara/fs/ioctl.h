@@ -648,6 +648,9 @@
 
 #define _GPIOCVALID(c)    (_IOC_TYPE(c)==_GPIOBASE)
 #define _GPIOC(nr)        _IOC(_GPIOBASE,nr)
+/* TizenRT 4.0 name for _GPIOC(), kept for the synced GPIO driver and
+ * tinyara/gpio.h (TD-BUILD-02). */
+#define _GPIOIOC(nr)      _GPIOC(nr)
 
 /* Contactless driver ioctl definitions *************************************/
 
@@ -897,6 +900,16 @@
 #define MMINFOIOC_PARSE              _MMINFOIOC(0x0002)
 #define MMINFOIOC_MNG_ALLOCFAIL      _MMINFOIOC(0x0003)
 #define MMINFOIOC_GC                 _MMINFOIOC(0x0004)
+
+/* TizenRT seclink device ioctl commands.
+ * Note: the legacy base was (0x2500) which is now used by _USBCBASE in the
+ * NuttX 12.13.0 ioctl space; seclink is moved to the free (0x4b00) slot.
+ */
+
+#define _SECLINKBASE    (0x4b00)	/* seclink ioctl commands */
+
+#define _SECLINKIOCVALID(c)   (_IOC_TYPE(c) == _SECLINKBASE)
+#define _SECLINKIOC(nr)       _IOC(_SECLINKBASE, nr)
 #define _COMPIOC(nr)          _IOC(_COMPBASE, nr)
 
 #define COMPIOC_COMPRESS           _COMPIOC(0x0001)

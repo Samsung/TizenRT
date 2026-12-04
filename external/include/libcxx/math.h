@@ -672,12 +672,12 @@ abs(long double __lcpp_x) _NOEXCEPT {return fabsl(__lcpp_x);}
 
 inline _LIBCPP_INLINE_VISIBILITY
 long
-abs(long __lcpp_x) _NOEXCEPT {return labs(__lcpp_x);}
+abs(long __lcpp_x) _NOEXCEPT {return __lcpp_x < 0 ? -__lcpp_x : __lcpp_x;}
 
 #ifdef CONFIG_HAVE_LONG_LONG
 inline _LIBCPP_INLINE_VISIBILITY
 long long
-abs(long long __lcpp_x) _NOEXCEPT {return llabs(__lcpp_x);}
+abs(long long __lcpp_x) _NOEXCEPT {return __lcpp_x < 0 ? -__lcpp_x : __lcpp_x;}
 #endif
 #endif // !(defined(_AIX) || defined(__sun__))
 

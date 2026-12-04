@@ -19,6 +19,9 @@
  * Included Files
  ****************************************************************************/
 #include <tinyara/config.h>
+/* NuttX 12.13 sync: lcddbg()/lcdvdbg() macros need debug.h explicitly
+ * (TD-BUILD-02). */
+#include <debug.h>
 #include <errno.h>
 #if defined(CONFIG_LCD_ST7785)
 #include <tinyara/lcd/st7785.h>

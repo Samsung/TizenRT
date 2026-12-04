@@ -63,3 +63,17 @@ FAR struct tcb_s *nxsched_self(void)
 {
 	return this_task();
 }
+
+/****************************************************************************
+ * Name: sched_self
+ *
+ * Description:
+ *   TizenRT legacy name of nxsched_self() kept for the PM and binfmt
+ *   code (TD-BUILD-02).
+ *
+ ****************************************************************************/
+
+FAR struct tcb_s *sched_self(void)
+{
+	return this_task();
+}

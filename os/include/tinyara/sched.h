@@ -755,7 +755,24 @@ struct tcb_s {
 	size_t level_deepest;
 	size_t level;
 #endif
+
+#ifdef CONFIG_ARCH_USE_MMU
+	/* TizenRT 4.0 loader extension: L1 page table of the application,
+	 * set by binfmt_setup_app_pgtable() and consumed by the context
+	 * switch (up_restoretask) (TD-BUILD-02). */
+	FAR uint32_t *pgtbl;
+#endif
 };
+
+#ifdef CONFIG_BINFMT_LOADABLE
+/* This macro verifies whether the tcb is for a main task of the binary.
+ * TizenRT 4.0 version checked task_tcb_s::bininfo; NuttX 12.13 registers
+ * the load info in the task group instead (TD-BUILD-02). */
+
+#define IS_BINARY_MAINTASK(tcb)                                              \
+	((((tcb)->flags & TCB_FLAG_TTYPE_MASK) == TCB_FLAG_TTYPE_TASK) &&       \
+	 ((tcb)->group != NULL) && ((tcb)->group->tg_bininfo != NULL))
+#endif
 
 /* struct pthread_tcb_s *****************************************************/
 
@@ -1111,6 +1128,18 @@ int nxtask_create(FAR const char *name, int priority,
  ****************************************************************************/
 
 int nxtask_delete(pid_t pid);
+
+/* TizenRT legacy name of nxtask_recover(), see
+ * kernel/task/task_recover.c (TD-BUILD-02).
+ */
+
+void task_recover(FAR struct tcb_s *tcb);
+
+/* TizenRT legacy name of nxsched_self(), see
+ * kernel/sched/sched_self.c (TD-BUILD-02).
+ */
+
+FAR struct tcb_s *sched_self(void);
 
 /****************************************************************************
  * Name: nxtask_activate

@@ -48,9 +48,7 @@
  * Private Data
  ****************************************************************************/
 
-#ifdef CONFIG_BUILD_KERNEL
 static mode_t g_umask;
-#endif
 
 /****************************************************************************
  * Public Functions
@@ -76,9 +74,17 @@ mode_t umask(mode_t mask)
 #ifndef CONFIG_BUILD_KERNEL
 	FAR struct task_info_s *info;
 
+	/* The IDLE task has no TLS/task_info.  Fall back to the global
+	 * mask in that case (mirrors getpid()'s IDLE_PROCESS_ID guard). */
+
 	info = task_get_info();
-	prev = info->ta_umask;
-	info->ta_umask = mask;
+	if (info == NULL) {
+		prev = g_umask;
+		g_umask = mask;
+	} else {
+		prev = info->ta_umask;
+		info->ta_umask = mask;
+	}
 #else
 	prev = g_umask;
 	g_umask = mask;
@@ -96,8 +102,10 @@ mode_t getumask(void)
 #ifndef CONFIG_BUILD_KERNEL
 	FAR struct task_info_s *info;
 
+	/* The IDLE task has no TLS/task_info; use the global mask. */
+
 	info = task_get_info();
-	return info->ta_umask;
+	return info ? info->ta_umask : g_umask;
 #else
 	return g_umask;
 #endif

@@ -53,7 +53,7 @@ def get_static_ram_size(bin_type):
     if bin_type == ELF :
         # Static RAM size : Extract from readelf command in linux(ONLY for elf)
         os.system('readelf -S ' + file_path + '_dbg > ' + STATIC_RAM_ESTIMATION)
-        ram_fp = open(STATIC_RAM_ESTIMATION, 'rb')
+        ram_fp = open(STATIC_RAM_ESTIMATION, 'r')
         line = ram_fp.readline()
         while line:
             words = line.split('.')
@@ -297,7 +297,7 @@ def make_user_binary_header():
         fp.write(struct.pack('B', main_priority))
         fp.write(struct.pack('B', loading_priority))
         fp.write(struct.pack('I', file_size))
-        fp.write('{:{}{}.{}}'.format(binary_name, '<', SIZE_OF_BINNAME, SIZE_OF_BINNAME - 1).replace(' ','\0'))
+        fp.write('{:{}{}.{}}'.format(binary_name, '<', SIZE_OF_BINNAME, SIZE_OF_BINNAME - 1).replace(' ','\0').encode())
         fp.write(struct.pack('I', int(binary_ver)))
         fp.write(struct.pack('I', binary_ram_size))
         fp.write(struct.pack('I', int(main_stack_size)))

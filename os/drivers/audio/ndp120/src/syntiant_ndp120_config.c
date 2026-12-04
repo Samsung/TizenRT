@@ -31,6 +31,9 @@
  	** SDK: v112.3.7-Samsung **
 */
 
+/* NuttX 12.13 sync: auddbg()/dbg() macros need debug.h explicitly
+ * (TD-BUILD-02). */
+#include <debug.h>
 #include <syntiant_ilib/syntiant_portability.h>
 #include <syntiant_ilib/ndp120_regs.h>
 #include <syntiant_ilib/ndp120_spi_regs.h>

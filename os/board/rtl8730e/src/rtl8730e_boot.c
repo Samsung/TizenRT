@@ -400,6 +400,7 @@ static void init_np_lp_status_timer(void)
 
 void board_late_initialize(void)
 {
+	lowsyslog("<L1>\n");
 
 	/* Create task here */
 	InterruptRegister(IPC_INTHandler, IPC_AP_IRQ, (u32)IPCAP_DEV, INT_PRI_MIDDLE);
@@ -530,6 +531,8 @@ void board_late_initialize(void)
 	ipc_send_message(IPC_AP_TO_LP, IPC_A2L_DISLOGUART, &ipc_msg_loguart);
 	
 	up_print_iwdg_status();
+
+	lowsyslog("<L2>\n");
 }
 #else
 #error "CONFIG_BOARD_LATE_INITIALIZE MUST ENABLE"

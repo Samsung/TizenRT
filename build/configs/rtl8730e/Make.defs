@@ -165,6 +165,12 @@ ARCHDEFINES =
 ARCHPICFLAGS = -fpic -msingle-pic-base -mpic-register=r10
 CFLAGS = $(ARCHCFLAGS) $(ARCHWARNINGS) $(ARCHOPTIMIZATION) $(ARCHCPUFLAGS) $(ARCHINCLUDES) $(ARCHDEFINES) $(EXTRADEFINES) -pipe -ffunction-sections -fdata-sections
 CPICFLAGS = $(ARCHPICFLAGS) $(CFLAGS)
+# TizenRT legacy code (framework etc.) relies on GCC's historical
+# common-symbol merging for tentative definitions in headers (e.g.
+# `packed_struct` in tinyara/audio/audio.h); GCC 10 defaults to
+# -fno-common, restore the old behavior (TD-BUILD-02).
+CFLAGS += -fcommon
+
 CXXFLAGS = $(ARCHCXXFLAGS) $(ARCHWARNINGSXX) $(ARCHOPTIMIZATION) $(ARCHCPUFLAGS) $(ARCHXXINCLUDES) $(ARCHDEFINES) $(EXTRADEFINES) -pipe
 CXXPICFLAGS = $(ARCHPICFLAGS) $(CXXFLAGS)
 CPPFLAGS = $(ARCHINCLUDES) $(ARCHDEFINES) $(EXTRADEFINES)
@@ -316,3 +322,16 @@ endef
 define DOWNLOAD
   $(TOPDIR)/../build/configs/common_download.sh $(1) $(2) $(3) $(4) $(5) $(6)
 endef
+
+# NuttX 12.13 split libm out of libc.a; the protected-mode common-binary
+# link (Makefile.unix pass1) uses raw archives instead of the arch link
+# script.  When libm comes from the toolchain, point at the newlib
+# archive for the selected multilib explicitly; otherwise NuttX's own
+# libm.a is added to USERLIBS (ProtectedLibs.mk) and this stays empty.
+# Must be evaluated at the end of this file, after CC/ARCHCPUFLAGS are
+# defined.
+ifeq ($(CONFIG_LIBM_TOOLCHAIN),y)
+LIBSUPM = ${shell "$(CC)" $(ARCHCPUFLAGS) --print-file-name=libm.a}
+else
+LIBSUPM =
+endif
