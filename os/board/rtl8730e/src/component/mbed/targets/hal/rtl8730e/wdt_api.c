@@ -15,6 +15,7 @@
   ******************************************************************************
   */
 
+#include <debug.h>
 #include "objects.h"
 #include "ameba_soc.h"
 #include "wdt_api.h"
