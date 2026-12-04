@@ -123,12 +123,16 @@ static int switch_map(uint8_t map_id)
 		otp_lock();\
 		int ret = switch_map(map_id); \
 		if(ret != 0) { \
+			otp_sleep(); \
+			otp_map = NULL; \
+			otp_unlock(); \
 			return ret;\
 		} \
 		ret = otp_active(); \
 		if(ret != 0) { \
 			otp_sleep(); \
 			otp_map = NULL; \
+			otp_unlock(); \
 			return -1;\
 		} \
 	} while(0);
