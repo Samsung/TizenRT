@@ -161,6 +161,7 @@ endif
 
 ifeq ($(CONFIG_SYSTEM_REBOOT_REASON),y)
 CHIP_CSRCS += amebasmart_reboot_reason.c
+CHIP_CSRCS += up_reboot_reason.c
 endif
 
 ifeq ($(CONFIG_BINARY_SIGNING),y)

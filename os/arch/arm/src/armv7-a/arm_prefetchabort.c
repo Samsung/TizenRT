@@ -48,8 +48,12 @@
 #include <debug.h>
 
 #include <tinyara/irq.h>
+#include <tinyara/security_level.h>
 #ifdef CONFIG_LEGACY_PAGING
 #  include <tinyara/page.h>
+#endif
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+#  include <arch/reboot_reason.h>
 #endif
 
 #include "mmu.h"
@@ -121,8 +125,18 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 
 		pg_miss();
 	} else {
-		_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32
-		       " IFSR: %08" PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+		/* Do not print the abort detail if the security level is
+		 * high. */
+
+		if (!IS_SECURE_STATE()) {
+			_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32
+			       " IFSR: %08" PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+		}
+
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+		up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_PREFETCHABORT);
+#endif
+
 		PANIC_WITH_REGS("panic", regs);
 	}
 
@@ -143,14 +157,21 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 	tcb->xcp.regs = regs;
 	up_set_interrupt_context(true);
 
-	/* Crash -- possibly showing diagnostic debug information. */
+	/* Crash -- possibly showing diagnostic debug information, but not
+	 * if the security level is high. */
 
-	_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32 " IFSR: %08"
-	       PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+	if (!IS_SECURE_STATE()) {
+		_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32 " IFSR: %08"
+		       PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+	}
 
 	if (FSR_FAULT(ifsr) == FSR_FAULT_DEBUG) {
 		arm_dbgmonitor(0, (void *)regs[REG_PC], regs);
 	} else {
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+		up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_PREFETCHABORT);
+#endif
+
 		PANIC_WITH_REGS("panic", regs);
 	}
 
