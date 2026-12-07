@@ -568,9 +568,12 @@ static int ndp120_configure(FAR struct audio_lowerhalf_s *dev,
 			}
 			break;
 		case AUDIO_PU_KD_SENSITIVITY: {
-			uint16_t sensitivity = caps->ac_controls.w;
+			uint32_t sensitivity = caps->ac_controls.w;
+			if (sensitivity >= AUDIO_KD_SENSITIVITY_MAX) {
+				return -EINVAL;
+			}
 			ndp120_takesem(&priv->devsem);
-			ret = ndp120_kw_sensitivity_set(priv, sensitivity);
+			ret = ndp120_kw_sensitivity_set(priv, (uint16_t)sensitivity);
 			if (ret != 0) {
 				auddbg("ndp120_kw_sensitivity_set failed ret : %d\n", ret);
 				ndp120_givesem(&priv->devsem);
@@ -3187,12 +3190,10 @@ int ndp120_kw_sensitivity_set(struct ndp120_dev_s *dev, uint16_t sensitivity)
 	uint32_t new_th;
 	syntiant_ndp120_posterior_config_t ph_config;
 
-	if (sensitivity > 1000) {
+	if (sensitivity >= AUDIO_KD_SENSITIVITY_MAX) {
 		return SYNTIANT_NDP_ERROR_ARG;
 	}
-	// map the incoming threshold (0-1000) to 0-0xffff range
-	new_th = sensitivity * 0xffff / 1000;
-
+	new_th = (uint32_t)sensitivity * UINT16_MAX / (AUDIO_KD_SENSITIVITY_MAX - 1);
 	memset(&ph_config, 0, sizeof(ph_config));
 	ph_config.set = SYNTIANT_NDP120_CONFIG_SET_POSTERIOR_CONFIG_SET_THRESHOLD;
 	// kw is class index 0 of model 0
@@ -3218,7 +3219,7 @@ int ndp120_kw_sensitivity_get(struct ndp120_dev_s *dev, uint16_t *sensitivity)
 	ph_config.ph_idx = 0;
 	s = syntiant_ndp120_posterior_config(dev->ndp, &ph_config);
 	check_status("Error getting KW sensitivity", s);
-	double d = (((double)ph_config.threshold)*1000 / 0xffff);	
+	double d = (double)ph_config.threshold * (AUDIO_KD_SENSITIVITY_MAX - 1) / UINT16_MAX;
 	*sensitivity = (uint16_t) (d + 0.5);
 	return s;
 }

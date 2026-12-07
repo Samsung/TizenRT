@@ -304,6 +304,7 @@ struct audio_debug_dump_stream_read_s {
 #define AUDIO_PU_SUBSAMPLE_REWIND   0x0010
 #define AUDIO_PU_SPEECH_DETECT      0x0020
 #define AUDIO_PU_KD_SENSITIVITY     0x0040
+#define AUDIO_KD_SENSITIVITY_MAX    32768	/* Exclusive upper bound */
 
 /* Stereo Extender PU Controls **********************************************/
 
