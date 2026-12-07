@@ -309,7 +309,7 @@ static void print_stack_dump(uint32_t sp, uint32_t stackbase, uint32_t stacksize
 			lldbg("ERROR: USR stack = 0x%08x - 0x%08x\n", stackbase - stacksize + 1, stackbase);
 		}
 
-		lldbg("Wrong Stack pointer %08x: %08x %08x %08x %08x %08x %08x %08x %08x\n", sp, *((uint32_t *) sp + 0), *((uint32_t *) sp + 1), *((uint32_t *) sp + 2), ((uint32_t *) sp + 3), *((uint32_t *) sp + 4), ((uint32_t *) sp + 5), ((uint32_t *) sp + 6), ((uint32_t *) sp + 7));
+		lldbg("Wrong Stack pointer %08x: %08x %08x %08x %08x %08x %08x %08x %08x\n", sp, *((uint32_t *) sp + 0), *((uint32_t *) sp + 1), *((uint32_t *) sp + 2), *((uint32_t *) sp + 3), *((uint32_t *) sp + 4), *((uint32_t *) sp + 5), *((uint32_t *) sp + 6), *((uint32_t *) sp + 7));
 		if (is_irq_assert) {
 #if CONFIG_ARCH_INTERRUPTSTACK > 7
 			lldbg("IRQ stack dump:\n");
