@@ -3681,7 +3681,7 @@ audio_manager_result_t get_kd_sensitivity(uint16_t *sensitivity)
 
 	pthread_mutex_lock(card_mutex);
 
-	ret = control_audio_stream_device(card_path, AUDIOIOC_GETCAPS, (unsigned long)&caps_desc);
+	ret = control_audio_stream_device(card_path, AUDIOIOC_GETCAPS, (unsigned long)&caps_desc.caps);
 	if (ret == AUDIO_MANAGER_SUCCESS) {
 		*sensitivity = caps_desc.caps.ac_controls.w;
 		medvdbg("Sensitivity = %d\n", caps_desc.caps.ac_controls.w);

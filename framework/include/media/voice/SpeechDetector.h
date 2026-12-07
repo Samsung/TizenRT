@@ -141,7 +141,7 @@ public:
 	/**
 	 * @brief Set KeywordDetection Sensitivity
 	 * @details @b #include <media/voice/SpeechDetector.h>
-	 * param[in] KeywordDetection Sensitivity value (0 ~ 1000)
+	 * @param[in] sensitivity Keyword detection threshold (0 to 32767).
 	 * @return Return success if Sensitivity init
 	 * @since Tizen Lite v5.3
 	 */
@@ -150,7 +150,7 @@ public:
 	/**
 	 * @brief Get KeywordDetection Sensitivity
 	 * @details @b #include <media/voice/SpeechDetector.h>
-	 * param[in] KeywordDetection Sensitivity pointer
+	 * @param[out] sensitivity Keyword detection threshold (0 to 32767).
 	 * @return Return success if Sensitivity get
 	 * @since Tizen Lite v5.3
 	 */
