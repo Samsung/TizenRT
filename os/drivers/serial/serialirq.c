@@ -63,6 +63,7 @@
 #include <tinyara/serial/serial.h>
 #ifdef CONFIG_SMP
 #include <tinyara/irq.h>
+#include <tinyara/spinlock.h>
 #endif
 
 /************************************************************************************
@@ -111,6 +112,14 @@ void uart_xmitchars(FAR uart_dev_t *dev)
 	/* Send while we still have data in the TX buffer & room in the fifo */
 
 	while (dev->xmit.head != dev->xmit.tail && uart_txready(dev)) {
+#ifdef CONFIG_SMP
+		/* uart_write() may run on another CPU.  Read the character only
+		 * after the head index that published it.
+		 */
+
+		SP_DSB();
+#endif
+
 		/* Send the next byte */
 
 		uart_send(dev, dev->xmit.buffer[dev->xmit.tail]);
@@ -241,6 +250,14 @@ void uart_recvchars(FAR uart_dev_t *dev)
 
 			rxbuf->buffer[rxbuf->head] = ch;
 			nbytes++;
+
+#ifdef CONFIG_SMP
+			/* uart_read() may run on another CPU.  Make the character
+			 * visible before the head index that publishes it.
+			 */
+
+			SP_DMB();
+#endif
 
 			/* Increment the head index */
 
