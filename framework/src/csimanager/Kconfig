@@ -3,13 +3,19 @@
 #see kconfig - language at https: //www.kernel.org/doc/Documentation/kbuild/kconfig-language.txt
 #
 
+comment "CSI Framework requires CSI Support (WIFI_CSI)"
+	depends on !WIFI_CSI
+
+comment "CSI Framework requires monotonic clock (CLOCK_MONOTONIC)"
+	depends on !CLOCK_MONOTONIC
+
 config CSIFW
 	bool "CSI Framework"
 	default n
-	select WIFI_CSI
-	select CLOCK_MONOTONIC
+	depends on WIFI_CSI && CLOCK_MONOTONIC
 	---help---
-		Enables CSI Framework.
+		Enables CSI Framework
+		Requires WIFI_CSI and CLOCK_MONOTONIC.
 
 if CSIFW
 
