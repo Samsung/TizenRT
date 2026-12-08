@@ -24,6 +24,7 @@
 #include <assert.h>
 #include <tinyara/pm/pm.h>
 #include <tinyara/irq.h>
+#include <tinyara/kmalloc.h>
 #include <tinyara/wdog.h>
 #include <errno.h>
 #include <debug.h>
@@ -77,7 +78,7 @@ int pm_domain_unregister(struct pm_domain_s *domain)
 	/* At this point, the domain has been removed from all queues and its
 	 * watchdog is inactive.  It is safe to free the domain structure memory.
 	 */
-	free(domain);
+	kmm_free(domain);
 
 	return OK;
 }
