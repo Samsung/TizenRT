@@ -279,7 +279,7 @@ static void enable_and_compensate_systick(void)
 
 	missing_tick = sleep_ops->get_missingtick();
 
-	pmllvdbg("missing_tick: %llu\n", missing_tick);
+	pmllvdbg("missing_tick: %llu\n", (unsigned long long)missing_tick);
 	pm_metrics_update_missing_tick(missing_tick);
 
 	if (missing_tick > 0) {
