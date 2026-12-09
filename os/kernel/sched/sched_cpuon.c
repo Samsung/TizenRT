@@ -61,6 +61,44 @@ volatile spinlock_t g_state_transition_lock = SP_UNLOCKED;
  * Private Functions
  ****************************************************************************/
 
+#ifdef CONFIG_CPU_HOTPLUG
+/****************************************************************************
+ * Name: __reset_idle_task
+ *
+ * Description:
+ *   Prepare the IDLE task of an offline CPU to restart from its entry point.
+ *   A CPU leaves the scheduler from its IDLE loop and never resumes that
+ *   context: up_cpu_start() boots it again through arm_cpu_boot() into
+ *   nx_idle_trampoline(), exactly as at cold boot.  At cold boot the IDLE
+ *   task is already in that state.
+ *
+ * Input Parameters:
+ *   cpu - The index of the offline CPU.
+ *
+ * Returned Value:
+ *   None
+ *
+ * Assumptions:
+ *   Called inside the critical section while the CPU is offline.
+ *
+ ****************************************************************************/
+
+static void __reset_idle_task(int cpu)
+{
+	FAR struct tcb_s *tcb = current_task(cpu);
+
+	DEBUGASSERT(is_idle_task(tcb));
+
+	/* nx_idle_trampoline() starts with the scheduler locked once */
+
+	tcb->lockcount = 1;
+	up_initial_state(tcb);
+
+	g_delivertasks[cpu] = SWITCH_NONE;
+	nxsched_cpuoff_reset(cpu);
+}
+#endif /* CONFIG_CPU_HOTPLUG */
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -110,7 +148,10 @@ int sched_cpuon(int cpu)
 		 * throughout this critical operation.
 		 */
 		flags = enter_critical_section();
-		ret = up_cpu_on(cpu);
+#ifdef CONFIG_CPU_HOTPLUG
+		__reset_idle_task(cpu);
+#endif
+		ret = up_cpu_start(cpu);
 		if (ret == 0) {
 			smpllvdbg("CPU%d is turned on succesfully\n", cpu);
 			/* Update the active CPUs mask to indicate that the offline CPU is active again */
