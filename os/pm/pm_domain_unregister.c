@@ -56,8 +56,8 @@ int pm_domain_unregister(struct pm_domain_s *domain)
 
 	flags = enter_critical_section();
 
-	/* This enter_critical_section ensures that the pm_timedsuspend's
-	 * timeout executes correctly
+	/* The timed suspend watchdog expires inside the critical section, so
+	 * after this cancel it can no longer reference the domain.
 	 */
 	(void)wd_cancel(&domain->wdog);
 
@@ -74,8 +74,8 @@ int pm_domain_unregister(struct pm_domain_s *domain)
 
 	pmvdbg("Domain '%s' unregistered successfully\n", domain->name);
 
-	/* At this point, the domain has been removed from all queues and wdog has
-	 * been cancelled. It is safe to free the domain structure memory.
+	/* At this point, the domain has been removed from all queues and its
+	 * watchdog is inactive.  It is safe to free the domain structure memory.
 	 */
 	free(domain);
 

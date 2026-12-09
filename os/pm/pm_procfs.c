@@ -760,7 +760,7 @@ static int power_readdir(FAR struct fs_dirent_s *dir, FAR struct dirent *entry)
 	DEBUGASSERT(dir && entry);
 	powerdir = (FAR struct power_dir_s *)dir;
 
-	if (powerdir && powerdir->path_priv.template && powerdir->path_priv.template->readdir) {
+	if (powerdir->path_priv.template && powerdir->path_priv.template->readdir) {
 		return powerdir->path_priv.template->readdir(powerdir, entry);
 	}
 
@@ -774,7 +774,7 @@ static int power_readdir(FAR struct fs_dirent_s *dir, FAR struct dirent *entry)
  *
  ****************************************************************************/
 
-static int power_rewinddir(struct fs_dirent_s *dir)
+static int power_rewinddir(FAR struct fs_dirent_s *dir)
 {
 	FAR struct power_dir_s *priv;
 
