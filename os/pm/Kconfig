@@ -39,7 +39,6 @@ config PM_DVFS
 config PM_TICKSUPPRESS
 	bool "Support PM Tick Suppression"
 	default n
-	select SCHED_TICKSUPPRESS
 	depends on !SCHED_TICKLESS && ARCH_HAVE_TICKSUPPRESS
 	---help---
 		Periodic tick interrupts can be suppressed to keep the CPU idle for a longer period

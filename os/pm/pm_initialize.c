@@ -100,7 +100,7 @@ const char *wakeup_src_name[PM_WAKEUP_SRC_COUNT] = {"UNKNOWN", "BLE", "WIFI", "L
  ****************************************************************************/
 
 void pm_start(void) {
-	g_pmglobals.is_running = true;
+	atomic_set_release(&g_pmglobals.is_running, 1);
 }
 
 /****************************************************************************
