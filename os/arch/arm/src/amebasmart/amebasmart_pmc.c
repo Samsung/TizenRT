@@ -58,6 +58,7 @@
 #include <task.h>
 #include "freertos_pmu.h"
 #endif
+#include <debug.h>
 /* Include header for DVFS implementation */
 #include <tinyara/pm/pm.h>
 #include "ameba_soc.h"
