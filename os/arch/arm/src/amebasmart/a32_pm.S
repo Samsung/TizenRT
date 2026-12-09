@@ -40,7 +40,7 @@
  ****************************************************************************/
 
 #include "arm.h"
-#include "cp15.h"
+#include <arch/armv7-a/cp15.h>
 #include "sctlr.h"
 
 /* The suspend and resume paths are written in A32.  The kernel may be built
