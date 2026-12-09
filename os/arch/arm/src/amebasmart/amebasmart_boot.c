@@ -32,7 +32,16 @@
 #  include <tinyara/page.h>
 #endif
 
+#include <tinyara/arch.h>
+#include <tinyara/sched.h>
+#ifdef CONFIG_SCHED_INSTRUMENTATION
+#  include <tinyara/sched_note.h>
+#endif
 #include <arch/board/board.h>
+
+#ifdef CONFIG_SCHED_INSTRUMENTATION
+#  include "sched/sched.h"
+#endif
 
 #include "chip.h"
 #include "arm.h"
@@ -42,6 +51,7 @@
 #include "amebasmart_config.h"
 #include "amebasmart_memorymap.h"
 #include "amebasmart_enablesmp.h"
+#include "amebasmart_smp.h"
 
 #include "sctlr.h"
 #include "section_config.h"
@@ -378,3 +388,78 @@ void arm_boot(void)
   app_start();
 }
 
+#ifdef CONFIG_SMP
+
+/****************************************************************************
+ * Name: up_cpu_start
+ *
+ * Description:
+ *   Power on CPUn and boot it through PSCI CPU_ON at __cpu1_start.  The
+ *   PSCI request carries the entry point and arm_cpu_boot() enters the IDLE
+ *   task with nx_idle_trampoline(), so no CPUSTART SGI follows.
+ *   sched_cpuon() calls this function both at boot and when a CPU that
+ *   sched_cpuoff() turned off is turned on again.
+ *
+ *   This board implementation replaces the weak one of armv7-a
+ *   (arm_cpustart.c).  It is kept in this file, which every link pulls in
+ *   through the arm_boot() reference of arm_head.S: in an archive member
+ *   that nothing else references, the weak default would satisfy the
+ *   reference and this function would be silently left out.
+ *
+ * Input Parameters:
+ *   cpu - The index of the CPU being started (1 .. CONFIG_SMP_NCPUS-1)
+ *
+ * Returned Value:
+ *   Zero on success; a negated errno value on failure.
+ *
+ * Assumptions:
+ *   - Called from another CPU, inside the critical section of sched_cpuon()
+ *   - The target CPU is powered off
+ *
+ ****************************************************************************/
+
+int up_cpu_start(int cpu)
+{
+	int ret;
+
+	smpllvdbg("Starting CPU%d\n", cpu);
+
+	if (cpu <= 0 || cpu >= CONFIG_SMP_NCPUS) {
+		smplldbg("Invalid CPU index: %d (valid: 1 ~ %d)\n", cpu,
+			CONFIG_SMP_NCPUS - 1);
+		return -EINVAL;
+	}
+
+	if (cpu == this_cpu()) {
+		smplldbg("Cannot start current CPU%d from itself\n", cpu);
+		return -EINVAL;
+	}
+
+	/* Power on the CPU core */
+	ret = cpu_core_poweron(cpu);
+	if (ret != OK) {
+		smplldbg("Failed to power on CPU%d: errno = %d\n", cpu, ret);
+		return ret;
+	}
+
+	smpllvdbg("Booting secondary core... \n");
+
+	/* cold-boot the core via PSCI */
+	ret = vPortSecondaryBoot(cpu);
+	if (ret != OK) {
+		smplldbg("Failed to boot CPU%d: %d\n", cpu, ret);
+		return ret;
+	}
+
+	smpllvdbg("Secondary core booted successfully\n");
+
+#ifdef CONFIG_SCHED_INSTRUMENTATION
+	/* Notify of the start event */
+
+	sched_note_cpu_start(this_task(), cpu);
+#endif
+
+	return OK;
+}
+
+#endif /* CONFIG_SMP */

@@ -85,6 +85,8 @@
  *   Zero (OK) if successful.  Otherwise, a negated errno value is returned:
  *
  *     ESRCH  The task whose ID is pid could not be found.
+ *     EINVAL The mask is empty, has no online CPU (with CPU hotplug), or the
+ *            task is locked to a CPU.
  *
  ****************************************************************************/
 
@@ -125,6 +127,17 @@ int nxsched_set_affinity(pid_t pid, size_t cpusetsize,
 		ret = -EINVAL;
 		goto errout_with_csection;
 	}
+
+#ifdef CONFIG_CPU_HOTPLUG
+	/* As in Linux, the new mask must contain an online CPU.  The critical
+	 * section keeps g_active_cpus_mask stable.
+	 */
+
+	if ((*mask & g_active_cpus_mask) == 0) {
+		ret = -EINVAL;
+		goto errout_with_csection;
+	}
+#endif
 
 	/* Set the new affinity mask. */
 
@@ -191,6 +204,8 @@ errout:
  *   set appropriately:
  *
  *     ESRCH  The task whose ID is pid could not be found.
+ *     EINVAL The mask is empty, has no online CPU (with CPU hotplug), or the
+ *            task is locked to a CPU.
  *
  ****************************************************************************/
 

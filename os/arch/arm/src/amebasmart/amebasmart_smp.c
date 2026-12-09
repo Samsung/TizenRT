@@ -16,6 +16,7 @@
 #include "psci.h"
 #include "smp.h"
 #include "amebasmart_smp.h"
+#include <arch/barriers.h>
 #include <errno.h>
 
 #define SECONDARY_CORE_ID     1
@@ -182,63 +183,10 @@ int vPortSecondaryBoot(int cpu)
 	return OK;
 }
 
-/****************************************************************************
- * Name: up_cpu_up
- *
- * Description:
- *   Board hook of up_cpu_on(): power on and boot a CPU core.  Cold boot
- *   uses it to bring the secondary core up; the hot-plug path (currently
- *   parked behind CONFIG_CPU_HOTPLUG) is meant to reuse it once that
- *   option is revived.  It enables the CPU power domain and cold-boots
- *   the core via PSCI.  The PSCI CPU_ON request carries the entry point,
- *   so no CPUSTART SGI is sent afterwards.
- *
- * Input Parameters:
- *   cpu - The index of the CPU to power on
- *
- * Returned Value:
- *   Zero (OK) on success; a negated errno value on failure
- *
- * Assumptions:
- *   - Called from CPU0
- *   - Target CPU is currently powered off
- *   - System is ready to bring additional CPU online
- *
- ****************************************************************************/
-
-int up_cpu_up(int cpu)
-{
-	int ret;
-
-	if (cpu <= 0 || cpu >= CONFIG_SMP_NCPUS) {
-		smplldbg("cpu number out of range\n");
-		return -EINVAL;
-	}
-
-	/* Power on the CPU core */
-	ret = cpu_core_poweron(cpu);
-	if (ret != OK) {
-		smplldbg("Failed to power on CPU%d: errno = %d\n", cpu, ret);
-		return ret;
-	}
-
-	smpllvdbg("Booting secondary core... \n");
-
-	/* cold-boot the core via PSCI */
-	ret = vPortSecondaryBoot(cpu);
-	if (ret != OK) {
-		smplldbg("Failed to boot CPU%d: %d\n", cpu, ret);
-		return ret;
-	}
-
-	smpllvdbg("Secondary core booted successfully\n");
-	return OK;
-}
-
-/* CPU hot-plug of the old TizenRT (CONFIG_CPU_HOTPLUG, selected with SMP and
- * PM).  The Kconfig option is not defined in the NuttX 12.13.0 tree and
- * up_cpu_up/down/die() have no callers yet; keep the code for the PM port,
- * which will wire it through sched_cpuoff()/up_cpu_off().
+/* CPU hotplug operations.  The target calls up_cpu_die() from its IDLE
+ * loop after it has accepted the OFF request (see sched_cpuoff()), and
+ * up_cpu_stop() runs on the requester to wake the target, wait for its
+ * PSCI CPU_OFF and cut its power.
  */
 
 #ifdef CONFIG_CPU_HOTPLUG
@@ -306,7 +254,7 @@ int cpu_core_powerdown(int cpu)
  *   None
  *
  * Returned Value:
- *   Does not return to the caller.
+ *   Does not return on success; a negated errno value on failure.
  *
  * Assumptions:
  *   - Called from the target CPU that needs to shut down
@@ -316,21 +264,17 @@ int cpu_core_powerdown(int cpu)
  *
  ****************************************************************************/
 
-void up_cpu_die(void)
+int up_cpu_die(void)
 {
-	/* MINOR: PSCI is a general interface for controlling power of cortex-A cores
-	It is one of the feature in arm-trusted-firmware (ie. Trustzone-A)
-	Currently, the definitions are provided by chip specific arch layer
-	If the cpu off operation failed, we should face a problem during wakeup
-	booting the secondary core, thus we can ignore the return value here first
-	*/
+	/* PSCI CPU_OFF does not return on success.  Propagate firmware errors so
+	 * that the scheduler can keep this CPU online.
+	 */
 
-	/* Shut down the cpu */
-	(void)psci_cpu_off();
+	return psci_cpu_off();
 }
 
 /****************************************************************************
- * Name: up_cpu_down
+ * Name: up_cpu_stop
  *
  * Description:
  *   Power down a CPU core by turning off its power domain. This function
@@ -350,7 +294,7 @@ void up_cpu_die(void)
  *
  ****************************************************************************/
 
-int up_cpu_down(int cpu)
+int up_cpu_stop(int cpu)
 {
 	int ret;
 
@@ -358,6 +302,11 @@ int up_cpu_down(int cpu)
 		smplldbg("cpu number out of range\n");
 		return -EINVAL;
 	}
+
+	/* Make the published request visible before the target wakes up */
+
+	UP_DSB();
+	UP_SEV();
 
 	smpllvdbg("Starting core powerdown for CPU%d\n", cpu);
 
