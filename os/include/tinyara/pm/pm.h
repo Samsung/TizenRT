@@ -277,7 +277,7 @@ struct pm_domain_s {
 	uint16_t suspend_count;
 
 	/* Watchdog timer for timed suspend operations */
-	FAR struct wdog_s *wdog;
+	struct wdog_s wdog;
 
 #ifdef CONFIG_PM_METRICS
 	/* Domain-specific metrics data */

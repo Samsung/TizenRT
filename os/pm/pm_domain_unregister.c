@@ -23,6 +23,8 @@
 #include <tinyara/config.h>
 #include <assert.h>
 #include <tinyara/pm/pm.h>
+#include <tinyara/irq.h>
+#include <tinyara/wdog.h>
 #include <errno.h>
 #include <debug.h>
 
@@ -57,10 +59,7 @@ int pm_domain_unregister(struct pm_domain_s *domain)
 	/* This enter_critical_section ensures that the pm_timedsuspend's
 	 * timeout executes correctly
 	 */
-	if (domain->wdog) {
-		wd_delete(domain->wdog);
-		domain->wdog = NULL;
-	}
+	(void)wd_cancel(&domain->wdog);
 
 	/* If domain is in suspended_domains queue, remove it */
 	if (domain->suspend_count > 0) {
@@ -76,7 +75,7 @@ int pm_domain_unregister(struct pm_domain_s *domain)
 	pmvdbg("Domain '%s' unregistered successfully\n", domain->name);
 
 	/* At this point, the domain has been removed from all queues and wdog has
-	 * been deleted. It is safe to free the domain structure memory.
+	 * been cancelled. It is safe to free the domain structure memory.
 	 */
 	free(domain);
 

@@ -136,7 +136,6 @@ FAR struct pm_domain_s *pm_domain_register(FAR const char *domain)
 	strncpy(new_domain->name, domain, CONFIG_PM_DOMAIN_NAME_SIZE - 1);
 	new_domain->name[CONFIG_PM_DOMAIN_NAME_SIZE - 1] = '\0'; /* Ensure null termination */
 	new_domain->suspend_count = 0;
-	new_domain->wdog = NULL;
 #ifdef CONFIG_PM_METRICS
 	new_domain->stime = 0;
 	new_domain->blocking_board_sleep_ticks = 0;
