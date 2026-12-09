@@ -58,8 +58,8 @@
  * Description:
  *   Continues the C-level initialization started by the assembly language
  *   __cpu[n]_start function (NuttX armv7-a arm_cpuhead.S).  CPU0 brings
- *   CPUn up with up_cpu_on() -> up_cpu_up() (amebasmart_smp.c: power-on
- *   and PSCI CPU_ON at __cpu1_start), reached through sched_cpuon().  Like
+ *   CPUn up with up_cpu_start() (amebasmart_boot.c: power-on and PSCI
+ *   CPU_ON at __cpu1_start), reached through sched_cpuon().  Like
  *   the NuttX qemu chip, this function enables the cache coherency, the
  *   FPU and the GIC CPU interface of CPUn, then enters the IDLE task of
  *   CPUn with nx_idle_trampoline().  The system tick stays on CPU0.
