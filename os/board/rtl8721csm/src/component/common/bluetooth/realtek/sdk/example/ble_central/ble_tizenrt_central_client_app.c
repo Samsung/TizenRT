@@ -461,8 +461,9 @@ void ble_tizenrt_central_app_handle_io_msg(T_IO_MSG io_msg)
     {
     case IO_MSG_TYPE_BT_STATUS:
         {
-            debug_print("Recieve Status msg \n");
-            ble_tizenrt_central_app_handle_gap_msg(&io_msg);
+            // debug_print("Recieve Status msg \n");
+            /* When le_gap_msg_info_way(false) is called, gap io msg will be excuted in gap callback instead of here. */
+            // ble_tizenrt_central_app_handle_gap_msg(&io_msg);
         }
         break;
 #if	defined (CONFIG_BT_USER_COMMAND) && (CONFIG_BT_USER_COMMAND)
@@ -1063,7 +1064,11 @@ T_APP_RESULT ble_tizenrt_central_app_gap_callback(uint8_t cb_type, void *p_cb_da
 				   p_data->p_le_modify_white_list_rsp->cause);
         modify_whitelist_code = p_data->p_le_modify_white_list_rsp->cause;
         os_mutex_give(ble_tizenrt_modify_whitelist_sem);
-   		break;
+        break;
+    case GAP_MSG_LE_GAP_STATE_MSG:
+        // dbg("GAP_MSG_LE_GAP_STATE_MSG:\n");
+        ble_tizenrt_central_app_handle_gap_msg((T_IO_MSG *)p_data->p_gap_state_msg);
+        break;
     default:
         APP_PRINT_ERROR1("ble_tizenrt_central_app_gap_callback: unhandled cb_type 0x%x", cb_type);
         break;
