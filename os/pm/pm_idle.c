@@ -38,13 +38,33 @@
  * Pre-processor Definitions
  ****************************************************************************/
 #define PM_DEBUG_STR "."
+
+/* enter_sleep() prints PM_DEBUG_STR after each stage and the wakeup reason
+ * in between, so one sleep/wakeup cycle takes one console line and a hang
+ * shows the last stage that was reached.  The NuttX syslog prepends the CPU
+ * and the function name to every message and ends it with a newline, so
+ * this trace writes to the low-level console instead.
+ */
+
+#ifdef CONFIG_DEBUG_ERROR
+#  define pm_trace lowsyslog
+#else
+#  define pm_trace _none
+#endif
+
 /****************************************************************************
  * Private Variables
  ****************************************************************************/
 
 static clock_t stime;
 
+#if defined(CONFIG_SMP) && defined(CONFIG_CPU_HOTPLUG)
+/* Secondary CPUs which were online when the current sleep cycle started.
+ * Only these are turned off for the sleep and turned on again afterwards.
+ */
+
 static cpu_set_t g_active_cpu_snapshot;
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -154,9 +174,11 @@ static void enable_secondary_cpus(void)
  *
  * Description:
  *   This function checks if all secondary CPUs are idle and ready for sleep.
- *   If any CPU is not idle, it aborts the sleep.
- *   It also saves a snapshot of active CPUs to g_active_cpu_snapshot,
- *   which is later used by disable/enable_secondary_cpus functions.
+ *   If any CPU is not idle, it aborts the sleep before the devices are
+ *   suspended.  It also saves a snapshot of the online CPUs to
+ *   g_active_cpu_snapshot, which is later used by disable/enable_secondary
+ *   _cpus functions.  The result is stable because the caller holds the
+ *   critical section.
  *
  * Input Parameters:
  *   None
@@ -167,13 +189,8 @@ static void enable_secondary_cpus(void)
  ****************************************************************************/
 static int check_secondary_cpus_idle(void)
 {
-	int cpu;
 	FAR struct tcb_s *tcb;
-
-	/* For SMP case, we need to check secondary core status
-	 * If secondary core status is not in idle thread, abort
-	 * the sleep and check again on next cycle
-	 */
+	int cpu;
 
 	g_active_cpu_snapshot = sched_getactivecpu();
 
@@ -183,7 +200,6 @@ static int check_secondary_cpus_idle(void)
 		}
 
 		tcb = current_task(cpu);
-		/* Check if current cpu is in idle thread */
 		if (!is_idle_task(tcb)) {
 			pmllvdbg("Sleep abort! CPU%d task: %s!\n", cpu, tcb->name);
 			return ERROR;
@@ -349,7 +365,7 @@ static void update_wakeup_reason(void)
 			wakeup_src = PM_WAKEUP_UNKNOWN;
 		}
 
-		lldbg_noarg(": %s", wakeup_src_name[wakeup_src]);
+		pm_trace(": %s", wakeup_src_name[wakeup_src]);
 		pm_metrics_update_wakeup_reason(wakeup_src);
 	}
 }
@@ -409,12 +425,12 @@ static void enter_sleep(void)
 		return;
 	}
 
-	lldbg_noarg(PM_DEBUG_STR);
+	pm_trace(PM_DEBUG_STR);
 	if (suspend_devices() != OK) {
 		goto DEVICES_RESUME;
 	}
 
-	lldbg_noarg(PM_DEBUG_STR);
+	pm_trace(PM_DEBUG_STR);
 	if (disable_secondary_cpus() != OK) {
 		goto CPUS_ENABLE;
 	}
@@ -427,7 +443,7 @@ static void enter_sleep(void)
 		goto SYSTICK_ENABLE;
 	}
 
-	lldbg_noarg(PM_DEBUG_STR);
+	pm_trace(PM_DEBUG_STR);
 	if (sleep_ops->sleep && sleep_ops->sleep() != 0) {
 		goto SYSTICK_ENABLE;
 	}
@@ -436,15 +452,15 @@ static void enter_sleep(void)
 
 SYSTICK_ENABLE:
 	enable_and_compensate_systick();
-	lldbg_noarg(PM_DEBUG_STR);
+	pm_trace(PM_DEBUG_STR);
 
 CPUS_ENABLE:
 	enable_secondary_cpus();
-	lldbg_noarg(PM_DEBUG_STR);
+	pm_trace(PM_DEBUG_STR);
 
 DEVICES_RESUME:
 	resume_devices();
-	lldbg_noarg(PM_DEBUG_STR"\n");
+	pm_trace(PM_DEBUG_STR"\n");
 }
 
 /****************************************************************************

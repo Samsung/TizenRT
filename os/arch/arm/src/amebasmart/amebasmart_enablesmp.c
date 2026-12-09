@@ -92,7 +92,8 @@
  *   instead of running uninstalled vectors.
  *
  *   The control registers are per-CPU, so no critical section is
- *   needed.  Called once per CPU, with logging, from up_irqinitialize().
+ *   needed.  Called from up_irqinitialize() each time a CPU starts, which
+ *   includes every power-up of a CPU turned on again by CPU hotplug.
  */
 
 #define EVTSTRM_MODE_HYP   0x1a   /* CPSR.M in HYP mode (AArch32 EL2)   */
@@ -138,8 +139,8 @@ void amebasmart_enable_evtstrm(int cpu)
 	__asm__ volatile("isb\n\t"
 					 : : : "memory");
 
-	/* Read back and report so the boot log proves the event stream is
-	 * enabled on every CPU.
+	/* Read back and report the setting.  It is no error, so it is an SMP
+	 * informational message.  syslog prepends the CPU index.
 	 */
 
 	if ((cpsr & 0x1f) == EVTSTRM_MODE_HYP)
@@ -153,8 +154,8 @@ void amebasmart_enable_evtstrm(int cpu)
 						 : "=r"(check) : : "memory");
 	}
 
-	lowsyslog("[CPU%d] evtstrm: mode=0x%x reg=0x%08x\n",
-			  cpu, (unsigned int)(cpsr & 0x1f), (unsigned int)check);
+	smpllvdbg("evtstrm: mode=0x%x reg=0x%08x\n",
+			  (unsigned int)(cpsr & 0x1f), (unsigned int)check);
 }
 
 /****************************************************************************

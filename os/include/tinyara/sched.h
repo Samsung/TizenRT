@@ -1351,7 +1351,9 @@ int nxsched_get_affinity(pid_t pid, size_t cpusetsize, FAR cpu_set_t *mask);
  * Name: sched_cpuon
  *
  * Description:
- *   Request to bring a CPU to the powered-on state.  Starts the CPU with
+ *   Request to bring a CPU to the powered-on state.  nx_smp_start() uses
+ *   it to start the secondary CPUs at boot, and the PM uses it to turn on
+ *   again a CPU that sched_cpuoff() turned off.  It starts the CPU with
  *   up_cpu_start() and marks it active in g_active_cpus_mask.
  *   A CPU cannot turn itself on, CPU 0 is always on and a CPU that is
  *   already active is not touched again.

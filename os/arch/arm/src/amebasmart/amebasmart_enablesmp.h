@@ -49,7 +49,7 @@ void amebasmart_enable_smp(int cpu);
  *   Enable the generic timer event stream on the current CPU so that
  *   every WFE (spin_lock_notrace wait, CPU pause stage-5 wait) is
  *   guaranteed to wake within a bounded time even if an SEV is lost.
- *   Called once per CPU from up_irqinitialize().
+ *   Called from up_irqinitialize() each time a CPU starts.
  *
  ****************************************************************************/
 

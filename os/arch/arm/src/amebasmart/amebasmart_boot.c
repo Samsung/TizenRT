@@ -424,27 +424,18 @@ int up_cpu_start(int cpu)
 
 	smpllvdbg("Starting CPU%d\n", cpu);
 
-	if (cpu <= 0 || cpu >= CONFIG_SMP_NCPUS) {
-		smplldbg("Invalid CPU index: %d (valid: 1 ~ %d)\n", cpu,
-			CONFIG_SMP_NCPUS - 1);
-		return -EINVAL;
-	}
+	DEBUGASSERT(cpu > 0 && cpu < CONFIG_SMP_NCPUS && cpu != this_cpu());
 
-	if (cpu == this_cpu()) {
-		smplldbg("Cannot start current CPU%d from itself\n", cpu);
-		return -EINVAL;
-	}
+	/* Power the core on, then boot it at __cpu1_start through PSCI */
 
-	/* Power on the CPU core */
 	ret = cpu_core_poweron(cpu);
 	if (ret != OK) {
-		smplldbg("Failed to power on CPU%d: errno = %d\n", cpu, ret);
+		smplldbg("Failed to power on CPU%d: %d\n", cpu, ret);
 		return ret;
 	}
 
 	smpllvdbg("Booting secondary core... \n");
 
-	/* cold-boot the core via PSCI */
 	ret = vPortSecondaryBoot(cpu);
 	if (ret != OK) {
 		smplldbg("Failed to boot CPU%d: %d\n", cpu, ret);
