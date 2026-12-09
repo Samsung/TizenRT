@@ -22,6 +22,8 @@
 #include <tinyara/nuttx.h>
 #include <time.h>
 #include <tinyara/queue.h>
+#include <tinyara/atomic.h>
+#include <tinyara/irq.h>
 #include <debug.h>
 #include <errno.h>
 #include <string.h>
@@ -44,8 +46,16 @@ struct pm_metric_s {
 
 typedef struct pm_metric_s pm_metric_t;
 
+/* g_pm_metrics and g_pm_metrics_running are written inside the critical
+ * section.  The PM hooks are called inside the critical section by their
+ * callers and touch g_pm_metrics only while g_pm_metrics_running is set.
+ * g_pm_metrics_busy admits a single pm_metrics() caller at a time, so that
+ * the buffer is allocated and freed only once.
+ */
+
 static pm_metric_t *g_pm_metrics;
 static bool g_pm_metrics_running = false;
+static atomic_t g_pm_metrics_busy;
 
 static double pm_metrics_percent(double numerator, double denominator)
 {
@@ -56,7 +66,7 @@ static double pm_metrics_percent(double numerator, double denominator)
 	return numerator * 100.0 / denominator;
 }
 
-static void pm_print_metrics(double total_time)
+static void pm_print_metrics(FAR pm_metric_t *metrics, double total_time)
 {
 	int index;
 	struct pm_domain_s *domain;
@@ -64,7 +74,7 @@ static void pm_print_metrics(double total_time)
 	enum pm_state_e pm_state;
 	pmdbg("\n");
 	pmdbg("TOTAL METRICS TIME [1] = %dms\n", TICK2MSEC((int)total_time));
-	pmdbg("TOTAL SLEEP TRY TIME [2] = %dms\n", TICK2MSEC(g_pm_metrics->total_try_ticks));
+	pmdbg("TOTAL SLEEP TRY TIME [2] = %dms\n", TICK2MSEC(metrics->total_try_ticks));
 	pmdbg("*[2] = represents total duration of time, PM tries to make board sleep.\n");
 	pmdbg("\n");
 	pmdbg("\n");
@@ -74,7 +84,7 @@ static void pm_print_metrics(double total_time)
 		domain = (FAR struct pm_domain_s *)entry;
 		pmdbg(" %32s | %13dms (%6.2f%%) | %17dms (%6.2f%%) \n", domain->name, TICK2MSEC(domain->suspend_ticks),
 			  pm_metrics_percent((double)domain->suspend_ticks, total_time), domain->blocking_board_sleep_ticks,
-			  pm_metrics_percent((double)domain->blocking_board_sleep_ticks, (double)g_pm_metrics->total_try_ticks));
+			  pm_metrics_percent((double)domain->blocking_board_sleep_ticks, (double)metrics->total_try_ticks));
 	}
 	pmdbg("\n");
 	pmdbg("*[3] = total time pm domain was suspended.\n");
@@ -86,19 +96,19 @@ static void pm_print_metrics(double total_time)
 	pmdbg(" WAKEUP SOURCES | COUNTS \n");
 	pmdbg("----------------|--------\n");
 	for (index = 0; index < PM_WAKEUP_SRC_COUNT; index++) {
-		pmdbg(" %14s | %6d \n", wakeup_src_name[index], g_pm_metrics->wakeup_src_counts[index]);
+		pmdbg(" %14s | %6d \n", wakeup_src_name[index], metrics->wakeup_src_counts[index]);
 	}
 	pmdbg("\n");
 	pmdbg("\n");
 	pmdbg(" BOARD STATE | PM STATE |          TIME          \n");
 	pmdbg("-------------|----------|------------------------\n");
 	for (pm_state = PM_NORMAL; pm_state < PM_SLEEP; pm_state++) {
-		pmdbg(" %11s | %8s | %10dms (%6.2f%%) \n", ((pm_state == PM_NORMAL) ? "WAKEUP" : ""), pm_state_name[pm_state], TICK2MSEC(g_pm_metrics->state_metrics.state_accum_ticks[pm_state]),
-				pm_metrics_percent((double)g_pm_metrics->state_metrics.state_accum_ticks[pm_state], total_time));
+		pmdbg(" %11s | %8s | %10dms (%6.2f%%) \n", ((pm_state == PM_NORMAL) ? "WAKEUP" : ""), pm_state_name[pm_state], TICK2MSEC(metrics->state_metrics.state_accum_ticks[pm_state]),
+				pm_metrics_percent((double)metrics->state_metrics.state_accum_ticks[pm_state], total_time));
 	}
 	pmdbg("-------------|----------|------------------------\n");
-	pmdbg(" %11s | %8s | %10dms (%6.2f%%) \n", "SLEEP", pm_state_name[PM_SLEEP], TICK2MSEC(g_pm_metrics->board_sleep_ticks),
-			  pm_metrics_percent((double)g_pm_metrics->board_sleep_ticks, total_time));
+	pmdbg(" %11s | %8s | %10dms (%6.2f%%) \n", "SLEEP", pm_state_name[PM_SLEEP], TICK2MSEC(metrics->board_sleep_ticks),
+			  pm_metrics_percent((double)metrics->board_sleep_ticks, total_time));
 }
 /************************************************************************************
  * Public Functions
@@ -182,23 +192,24 @@ void pm_metrics_update_resume(FAR struct pm_domain_s *domain)
  * Returned value:
  *   None
  *
+ * Assumptions:
+ *   Called by pm_idle() inside the critical section, which also protects
+ *   the suspended domain list.
+ *
  ****************************************************************************/
 void pm_metrics_update_idle(void)
 {
 	FAR struct pm_domain_s *domain;
 	FAR dq_entry_t *entry;
-	irqstate_t flags;
 
 	if (g_pm_metrics_running) {
 		g_pm_metrics->total_try_ticks++;
-		flags = enter_critical_section(); /* Protect domain list access */
 		for (entry = dq_peek(&g_pmglobals.suspended_domains); entry != NULL; entry = dq_next(entry)) {
 			domain = container_of(entry, struct pm_domain_s, suspended_node);
 			if (domain->suspend_count != 0) {
 				domain->blocking_board_sleep_ticks++;
 			}
 		}
-		leave_critical_section(flags);
 	}
 }
 
@@ -295,32 +306,37 @@ int pm_metrics(int milliseconds)
 	int index;
 	FAR struct pm_domain_s *domain;
 	FAR dq_entry_t *entry;
+	FAR pm_metric_t *metrics;
+	int32_t expected = 0;
 
 	if (milliseconds < 0) {
 		set_errno(EINVAL);
 		return ERROR;
 	}
 
-	/* If PM Metrics already running then notify other thread */
-	if (g_pm_metrics) {
-		pmdbg("PM Metrics already running\n");
-		return OK;
-	}
 	/* There is no need to do measurement if PM is not ready to state change */
 	if (!pm_is_running()) {
 		pmdbg("Please Start PM to enable PM Metrics\n");
 		return OK;
 	}
 
+	/* If PM Metrics already running then notify other thread */
+	if (!atomic_cmpxchg(&g_pm_metrics_busy, &expected, 1)) {
+		pmdbg("PM Metrics already running\n");
+		return OK;
+	}
+
 	/* Allocate memory for initializing PM Metrics measurements */
-	g_pm_metrics = (pm_metric_t *)kmm_calloc(1, sizeof(pm_metric_t));
-	if (g_pm_metrics == NULL) {
+	metrics = (FAR pm_metric_t *)kmm_calloc(1, sizeof(pm_metric_t));
+	if (metrics == NULL) {
+		atomic_set_release(&g_pm_metrics_busy, 0);
 		set_errno(ENOMEM);
-		pmdbg("Unable to initialize pm_metrics, error = %d\n", get_errno());
+		pmdbg("Unable to initialize pm_metrics, error = %d\n", ENOMEM);
 		return ERROR;
 	}
 
 	flags = enter_critical_section();
+	g_pm_metrics = metrics;
 
 	/* PM Metrics Initialization */
 	for (index = 0; index < PM_COUNT; index++) {
@@ -358,13 +374,20 @@ int pm_metrics(int milliseconds)
 		}
 	}
 	g_pm_metrics->state_metrics.state_accum_ticks[g_pmglobals.state] += end_time - g_pm_metrics->state_metrics.stime;
+
+	/* The hooks no longer touch the buffer once g_pm_metrics_running is
+	 * cleared, so withdraw it here and use it through metrics from now on.
+	 */
+	g_pm_metrics = NULL;
 	leave_critical_section(flags);
 
 	/* Show PM Metrics Results */
-	pm_print_metrics((double)(end_time - start_time));
+	pm_print_metrics(metrics, (double)(end_time - start_time));
+
 	/* Free allocated memory */
-	kmm_free(g_pm_metrics);
-	g_pm_metrics = NULL;
+	kmm_free(metrics);
+
+	atomic_set_release(&g_pm_metrics_busy, 0);
 
 	return OK;
 }
