@@ -19,8 +19,9 @@
 #include <tinyara/config.h>
 #include <tinyara/pm/pm.h>
 #include <tinyara/kmalloc.h>
+#include <tinyara/nuttx.h>
 #include <time.h>
-#include <queue.h>
+#include <tinyara/queue.h>
 #include <debug.h>
 #include <errno.h>
 #include <string.h>
@@ -121,7 +122,7 @@ static void pm_print_metrics(double total_time)
 void pm_metrics_update_domain(FAR struct pm_domain_s *domain)
 {
 	if (g_pm_metrics_running && domain) {
-		domain->stime = clock_systimer();
+		domain->stime = clock_systime_ticks();
 		domain->suspend_ticks = 0;
 	}
 }
@@ -143,7 +144,7 @@ void pm_metrics_update_domain(FAR struct pm_domain_s *domain)
 void pm_metrics_update_suspend(FAR struct pm_domain_s *domain)
 {
 	if (g_pm_metrics_running && domain && (domain->suspend_count == 0)) {
-		domain->stime = clock_systimer();
+		domain->stime = clock_systime_ticks();
 	}
 }
 
@@ -164,7 +165,7 @@ void pm_metrics_update_suspend(FAR struct pm_domain_s *domain)
 void pm_metrics_update_resume(FAR struct pm_domain_s *domain)
 {
 	if (g_pm_metrics_running && domain && (domain->suspend_count == 1)) {
-		domain->suspend_ticks += clock_systimer() - domain->stime;
+		domain->suspend_ticks += clock_systime_ticks() - domain->stime;
 	}
 }
 
@@ -192,7 +193,7 @@ void pm_metrics_update_idle(void)
 		g_pm_metrics->total_try_ticks++;
 		flags = enter_critical_section(); /* Protect domain list access */
 		for (entry = dq_peek(&g_pmglobals.suspended_domains); entry != NULL; entry = dq_next(entry)) {
-			domain = (FAR struct pm_domain_s *)entry;
+			domain = container_of(entry, struct pm_domain_s, suspended_node);
 			if (domain->suspend_count != 0) {
 				domain->blocking_board_sleep_ticks++;
 			}
@@ -219,7 +220,7 @@ void pm_metrics_update_changestate(void)
 {
 	clock_t now;
 	if (g_pm_metrics_running) {
-		now = clock_systimer();
+		now = clock_systime_ticks();
 		g_pm_metrics->state_metrics.state_accum_ticks[g_pmglobals.state] += now - g_pm_metrics->state_metrics.stime;
 		g_pm_metrics->state_metrics.stime = now;
 	}
@@ -306,7 +307,7 @@ int pm_metrics(int milliseconds)
 		return OK;
 	}
 	/* There is no need to do measurement if PM is not ready to state change */
-	if (!g_pmglobals.is_running) {
+	if (!pm_is_running()) {
 		pmdbg("Please Start PM to enable PM Metrics\n");
 		return OK;
 	}
@@ -326,7 +327,7 @@ int pm_metrics(int milliseconds)
 		g_pm_metrics->state_metrics.state_accum_ticks[index] = 0;
 	}
 
-	start_time = clock_systimer();
+	start_time = clock_systime_ticks();
 	g_pm_metrics->state_metrics.stime = start_time;
 	g_pm_metrics_running = true;
 
@@ -338,7 +339,7 @@ int pm_metrics(int milliseconds)
 	leave_critical_section(flags);
 
 	/* Suspend for given time interval */
-	elapsed = clock_systimer() - start_time;
+	elapsed = clock_systime_ticks() - start_time;
 	remaining_ticks = MSEC2TICK(milliseconds);
 	if (elapsed < remaining_ticks) {
 		pm_sleep(TICK2MSEC(remaining_ticks - elapsed));
@@ -347,7 +348,7 @@ int pm_metrics(int milliseconds)
 	/* PM Metrics post calculations for consistent result */
 	flags = enter_critical_section();
 	g_pm_metrics_running = false;
-	end_time = clock_systimer();
+	end_time = clock_systime_ticks();
 
 	/* Finalize suspend ticks for domains that are still suspended */
 	for (entry = dq_peek(&g_pmglobals.domains); entry != NULL; entry = dq_next(entry)) {

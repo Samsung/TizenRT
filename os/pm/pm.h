@@ -59,7 +59,8 @@
 
 #include <tinyara/config.h>
 #include <semaphore.h>
-#include <queue.h>
+#include <tinyara/atomic.h>
+#include <tinyara/queue.h>
 #include <tinyara/clock.h>
 #include <tinyara/wqueue.h>
 #include <tinyara/pm/pm.h>
@@ -103,13 +104,13 @@ struct pm_global_s {
 
 	/* Timer to decrease state */
 
-	WDOG_ID wdog;
+	FAR struct wdog_s *wdog;
 
 	/* No. of Registered Domains */
 	uint16_t ndomains;
 
-	/* Indicates Board is Ready to State Change */
-	bool is_running;
+	/* Indicates Board is Ready to State Change (set once by pm_start()) */
+	atomic_t is_running;
 
 	/* Sleep ops structure */
 	struct pm_sleep_ops *sleep_ops;
@@ -135,6 +136,12 @@ extern "C" {
 /* All PM global data: */
 
 EXTERN struct pm_global_s g_pmglobals;
+
+/* Whether pm_start() has been called.  The acquire pairs with the release in
+ * pm_start(), so that a reader also sees the initialized PM state.
+ */
+
+#define pm_is_running()  (atomic_read_acquire(&g_pmglobals.is_running) != 0)
 
 /************************************************************************************
  * Public Function Prototypes

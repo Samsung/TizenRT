@@ -22,10 +22,12 @@
 
 #include <tinyara/config.h>
 #include <assert.h>
+#include <debug.h>
 #include <tinyara/pm/pm.h>
 #include <tinyara/clock.h>
 #include <tinyara/irq.h>
 #include <tinyara/arch.h>
+#include "../kernel/clock/clock.h"
 #include "../kernel/sched/sched.h"
 
 #include "pm.h"
@@ -91,7 +93,7 @@ static void resume_devices(void)
 	(void)pm_changestate(PM_NORMAL);
 }
 
-#ifdef CONFIG_SMP
+#if defined(CONFIG_SMP) && defined(CONFIG_CPU_HOTPLUG)
 /****************************************************************************
  * Name: disable_secondary_cpus
  *
@@ -182,7 +184,7 @@ static int check_secondary_cpus_idle(void)
 
 		tcb = current_task(cpu);
 		/* Check if current cpu is in idle thread */
-		if (tcb->pid != cpu) {
+		if (!is_idle_task(tcb)) {
 			pmllvdbg("Sleep abort! CPU%d task: %s!\n", cpu, tcb->name);
 			return ERROR;
 		}
@@ -245,19 +247,17 @@ static void enable_and_compensate_systick(void)
 	pm_metrics_update_missing_tick(missing_tick);
 
 	if (missing_tick > 0) {
-		/* Correcting for missed system ticks in sleep. */
-		clock_timer_nohz(missing_tick);
-
-		/* Compensate wd timer for missing ticks by pm sleep.
-		 * But to guarantee fast execution of interrupt service routine after wakeup,
-		 * expiration of wd_timer is not done here
+		/* Correct the system time for the ticks missed in sleep.  Watchdogs
+		 * keep absolute expiry ticks, so no watchdog is adjusted here: the
+		 * next tick interrupt expires every watchdog that became due during
+		 * the sleep, after the wake-up interrupt has been serviced.
 		 *
 		 *     WAKE UP -> HW IRQ ISR -> THREAD -> TICK ISR
 		 *           |              |          |           |
 		 *           +--------------+----------+-----------+
 		 *     (corrects tick)                       (expire timer)
 		 */
-		wd_timer_nohz(missing_tick);
+		clock_increase_sched_ticks(missing_tick);
 	}
 
 enable_timer:
@@ -472,11 +472,11 @@ void pm_idle(void)
 	irqstate_t flags;
 	clock_t now;
 	/* State change only if PM is ready to state change */
-	if (!g_pmglobals.is_running) {
+	if (!pm_is_running()) {
 		return;
 	}
 
-	now = clock_systimer();
+	now = clock_systime_ticks();
 	/* We need to check and change PM state transition only if one tick time has been passed,
 	 * because state transition only happens when CPU receive TICK INTERRUPT. So checking pm state
 	 * multiple times within one tick is waste of CPU clocks and we should avoid it.
@@ -494,7 +494,7 @@ void pm_idle(void)
 		enter_sleep();
 	}
 
-	stime = clock_systimer();
+	stime = clock_systime_ticks();
 
 	sched_unlock();
 	leave_critical_section(flags);
