@@ -86,6 +86,8 @@ typedef struct {
 	/*	saved regsters:
 		FCSE
 		TPDIR
+		TPIDRPRW (NuttX per-CPU current task and interrupt context flag)
+		CNTKCTL (generic timer event stream control)
 		VBAR
 		TTBR0(low 32bit)
 		MAIR0
