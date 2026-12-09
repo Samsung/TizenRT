@@ -23,6 +23,7 @@
 #include <tinyara/config.h>
 #include <assert.h>
 #include <debug.h>
+#include <errno.h>
 #include <tinyara/pm/pm.h>
 #include <tinyara/clock.h>
 #include <tinyara/irq.h>
@@ -118,26 +119,37 @@ static void resume_devices(void)
  * Name: disable_secondary_cpus
  *
  * Description:
- *   This function disables all secondary CPUs by sending a hotplug signal.
- *   It waits until each secondary CPU enters the CPU_HOTPLUG state.
- *   This is called before entering sleep mode in an SMP system.
+ *   This function turns off the secondary CPUs of the snapshot before
+ *   entering sleep mode.  sched_cpuoff() makes the final idle check of each
+ *   CPU inside the critical section and returns -EBUSY when the CPU cannot
+ *   leave the scheduler now; the sleep is then skipped for this cycle.
  *
  * Input Parameters:
  *   None
  *
  * Returned Value:
- *   OK on success.
+ *   OK on success; a negated errno value if a CPU could not be turned off.
+ *   The CPUs turned off before the failure stay off until
+ *   enable_secondary_cpus() is called.
  *
  ****************************************************************************/
 static int disable_secondary_cpus(void)
 {
-	/* Send signal to shutdown other cores here */
-	for (int cpu = 1; cpu < CONFIG_SMP_NCPUS; cpu++) {
-		if (CPU_ISSET(cpu, &g_active_cpu_snapshot)) {
-			if (sched_cpuoff(cpu) != OK) {
-				pmlldbg("CPU%d shutdown failed! Unable to shutdown secondary core for sleep mode\n", cpu);
-				return ERROR;
-			}
+	int cpu;
+	int ret;
+
+	for (cpu = 1; cpu < CONFIG_SMP_NCPUS; cpu++) {
+		if (!CPU_ISSET(cpu, &g_active_cpu_snapshot)) {
+			continue;
+		}
+
+		ret = sched_cpuoff(cpu);
+		if (ret == -EBUSY) {
+			pmllvdbg("Sleep abort! CPU%d is busy\n", cpu);
+			return ret;
+		} else if (ret < 0) {
+			pmlldbg("CPU%d shutdown failed: %d\n", cpu, ret);
+			return ret;
 		}
 	}
 
@@ -148,7 +160,9 @@ static int disable_secondary_cpus(void)
  * Name: enable_secondary_cpus
  *
  * Description:
- *   This function enables all secondary CPUs after waking up from sleep.
+ *   This function turns on again the secondary CPUs of the snapshot which
+ *   are offline now, i.e. the CPUs that disable_secondary_cpus() turned off
+ *   in this cycle, including after a partial failure.
  *
  * Input Parameters:
  *   None
@@ -159,12 +173,18 @@ static int disable_secondary_cpus(void)
  ****************************************************************************/
 static void enable_secondary_cpus(void)
 {
-	for (int cpu = 1; cpu < CONFIG_SMP_NCPUS; cpu++) {
-		if (CPU_ISSET(cpu, &g_active_cpu_snapshot)) {
-			if (sched_cpuon(cpu) != OK) {
-				pmlldbg("CPU%d power on failed!\n", cpu);
-				return;
-			}
+	cpu_set_t online = sched_getactivecpu();
+	int cpu;
+	int ret;
+
+	for (cpu = 1; cpu < CONFIG_SMP_NCPUS; cpu++) {
+		if (!CPU_ISSET(cpu, &g_active_cpu_snapshot) || CPU_ISSET(cpu, &online)) {
+			continue;
+		}
+
+		ret = sched_cpuon(cpu);
+		if (ret < 0) {
+			pmlldbg("CPU%d power on failed: %d\n", cpu, ret);
 		}
 	}
 }
