@@ -128,6 +128,10 @@ void ble_tizenrt_app_le_gap_init(void)
         le_bond_set_param(GAP_PARAM_BOND_SEC_REQ_REQUIREMENT, sizeof(auth_sec_req_flags),
                         &auth_sec_req_flags);
     }
+    /* Set gap message inform way */
+    /* Gap will send the gap message using callback function */
+    le_gap_msg_info_way(false);
+
     /* register gap message callback */
     le_register_app_cb(ble_tizenrt_app_gap_callback);
     debug_print("Init Done \n");
