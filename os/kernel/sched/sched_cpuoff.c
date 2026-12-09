@@ -52,7 +52,6 @@
 
 #include "sched/sched.h"
 
-
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -63,10 +62,6 @@
 #define CPUOFF_REQUESTED   1	/* Published by the requester */
 #define CPUOFF_ACCEPTED    2	/* Taken by the target, entering CPU_OFF */
 #define CPUOFF_FAILED      3	/* The target returned from CPU_OFF */
-
-/****************************************************************************
- * Private Types
- ****************************************************************************/
 
 /****************************************************************************
  * Private Data
@@ -250,16 +245,17 @@ int sched_cpuoff(int cpu)
 {
 	irqstate_t flags;
 	int32_t expected;
-	int ret = OK;
-	
+	int ret;
+
 	if (cpu == this_cpu()) {
-		slldbg("Cannot turn off CPU from itself: %d\n", cpu);
+		smplldbg("Cannot turn off CPU from itself: %d\n", cpu);
 		return -EINVAL;
 	}
 
 	/* Validate CPU index */
+
 	if (cpu <= 0 || cpu >= CONFIG_SMP_NCPUS) {
-		slldbg("Invalid CPU number: %d\n", cpu);
+		smplldbg("Invalid CPU number: %d\n", cpu);
 		return -EINVAL;
 	}
 
@@ -270,7 +266,7 @@ int sched_cpuoff(int cpu)
 	flags = enter_critical_section();
 
 	if (!CPU_ISSET(cpu, &g_active_cpus_mask)) {
-		slldbg("Already desired state (OFF), operation not supported\n");
+		smplldbg("Already desired state (OFF), operation not supported\n");
 		ret = -ENOTSUP;
 		goto errout_with_lock;
 	}
@@ -319,7 +315,7 @@ int sched_cpuoff(int cpu)
 		goto errout_with_lock;
 	}
 
-	slldbg("CPU%d is turned off successfully\n", cpu);
+	smpllvdbg("CPU%d is turned off successfully\n", cpu);
 	leave_critical_section(flags);
 	spin_unlock(&g_state_transition_lock);
 	return OK;
@@ -332,4 +328,3 @@ errout_with_lock:
 	spin_unlock(&g_state_transition_lock);
 	return ret;
 }
-

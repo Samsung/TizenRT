@@ -202,7 +202,8 @@ int vPortSecondaryBoot(int cpu)
  *   cpu - The CPU ID to power down
  *
  * Returned Value:
- *   OK (0) on success, negated error no on failure
+ *   OK (0) on success, negated error no on failure.  -ETIMEDOUT means that
+ *   PSCI did not report the CPU off in time; its power is left on.
  *
  * Assumptions:
  *   - CPU has already been hot-plugged
@@ -233,7 +234,12 @@ int cpu_core_powerdown(int cpu)
 		DelayUs(50);
 	} while (count--);
 
-	smplldbg("Core powerdown timeout for CPU%d, affinfo: %d\n", cpu, state);
+	/* Not an error by itself: a target that has not taken the OFF request
+	 * yet makes sched_cpuoff() withdraw it.  sched_cpuoff() reports the
+	 * cases that are errors.
+	 */
+
+	smpllvdbg("Core powerdown timeout for CPU%d, affinfo: %d\n", cpu, state);
 	return -ETIMEDOUT;
 }
 
@@ -257,10 +263,9 @@ int cpu_core_powerdown(int cpu)
  *   Does not return on success; a negated errno value on failure.
  *
  * Assumptions:
- *   - Called from the target CPU that needs to shut down
- *   - CPU has already completed all necessary cleanup and state saving
- *   - Task scheduling has been disabled for this CPU
- *   - All interrupts have been properly handled on this CPU
+ *   - Called from the IDLE loop of the target CPU with interrupts disabled
+ *   - The CPU holds no kernel lock and has been removed from the scheduler
+ *   - The CPU restarts from its IDLE entry point when it is powered on
  *
  ****************************************************************************/
 
@@ -277,20 +282,26 @@ int up_cpu_die(void)
  * Name: up_cpu_stop
  *
  * Description:
- *   Power down a CPU core by turning off its power domain. This function
- *   waits for the target CPU to enter OFF state via PSCI affinity info,
- *   then completely cuts power to the CPU domain.
+ *   Stop a CPU which has a pending OFF request and cut its power.  SEV
+ *   wakes the target from the WFE of its up_idle() (or makes its next WFE
+ *   return at once), so that it reaches its IDLE loop, accepts the request
+ *   and calls up_cpu_die().  A SEV lost on the CA32 cluster is covered by
+ *   the generic timer event stream (amebasmart_enable_evtstrm()).  This
+ *   function then waits until PSCI reports the target off and turns its
+ *   power domain off.
+ *
+ *   It takes no kernel lock, so the target makes progress while the caller
+ *   holds the critical section.
  *
  * Input Parameters:
- *   cpu - The index of the CPU to power down
+ *   cpu - The index of the CPU to stop (1 .. CONFIG_SMP_NCPUS-1)
  *
  * Returned Value:
- *   Zero (OK) on success; a negated errno value on failure
+ *   Zero (OK) on success; -ETIMEDOUT if the target was not off in time, or
+ *   another negated errno value on failure.
  *
  * Assumptions:
- *   - Called from CPU0
- *   - Target CPU has been hot-plugged out
- *   - All tasks have been migrated away from target CPU
+ *   - Called from another CPU, after sched_cpuoff() published the request
  *
  ****************************************************************************/
 
@@ -298,8 +309,8 @@ int up_cpu_stop(int cpu)
 {
 	int ret;
 
-	if (cpu <= 0 || cpu >= CONFIG_SMP_NCPUS) {
-		smplldbg("cpu number out of range\n");
+	if (cpu <= 0 || cpu >= CONFIG_SMP_NCPUS || cpu == up_cpu_index()) {
+		smplldbg("Invalid CPU index: %d\n", cpu);
 		return -EINVAL;
 	}
 
@@ -310,9 +321,10 @@ int up_cpu_stop(int cpu)
 
 	smpllvdbg("Starting core powerdown for CPU%d\n", cpu);
 
+	/* Wait for PSCI CPU_OFF of the target and cut its power */
+
 	ret = cpu_core_powerdown(cpu);
 	if (ret < 0) {
-		smplldbg("Failed to powerdown CPU%d, errno: %d\n", cpu, ret);
 		return ret;
 	}
 
