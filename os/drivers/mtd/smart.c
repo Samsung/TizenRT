@@ -4860,6 +4860,15 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 	 */
 
 	switch (cmd) {
+		/* The NuttX 12.13.0 MTD layer dropped MTDIOC_XIPBASE
+		 * (os/include/tinyara/mtd/mtd.h only documents it and points
+		 * at BIOC_XIPBASE, which the block driver in front of us is
+		 * supposed to answer), so this passthrough cannot be rebuilt
+		 * here and BIOC_XIPBASE on a SMART node falls through to the
+		 * underlying MTD device / -ENOTTY.  Keep the case: it becomes
+		 * live again as soon as the MTD ioctl comes back.
+		 */
+
 	#ifdef MTDIOC_XIPBASE
 	case BIOC_XIPBASE:
 		/* The argument accompanying the BIOC_XIPBASE should be non-NULL.  If
