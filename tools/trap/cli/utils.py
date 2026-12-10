@@ -20,110 +20,80 @@
 # Description: It act as utility for dumpParser and logParser module
 
 from __future__ import print_function
-from math import log
-import os
-import sys
 import subprocess
+from bisect import bisect_right
+from collections import namedtuple
 
-ksymbol_lookup_table = []		# Lookup table created from contents of system map file for kernel symbols
-asymbol_lookup_table = [[]] * 10	# Lookup table created from contents of appX map files for application symbols
-debug = False				# Variable to print debug logs
+ksymbol_lookup_table = []  # Includes data and linker symbols used by dumpParser.
+CodeSymbol = namedtuple('CodeSymbol', 'start size name')
+code_tables = {}
 
 
-def bytes_needed(n):
-	if n == 0:
-		return 1
-	return int(log(n, 256)) + 1
+def setup_symbol_table(map_file):
+	"""Load the existing three-column system map used by RAM dump analysis."""
+	with open(map_file) as source:
+		symbols = []
+		for line in source:
+			fields = line.split(None, 2)
+			if len(fields) == 3 and '$' not in fields[2]:
+				symbols.append((int(fields[0], 16), fields[2].strip()))
+	ksymbol_lookup_table[:] = symbols
 
-# Function to setup Address to Symbol mapping table from the System Map and appX map files for kernel and applications
-def setup_symbol_table(map_file, is_app):
-	if debug:
-		print('setup_symbol_table : '+ map_file, is_app)
-	# Reading the System Map file and preparing the symbol map table
-	with open(map_file) as searchfile:
-		for line in searchfile:
-			s = line.split(' ', 2)
-			if len(s) == 3:
-				if not '$' in s[2]:
-					# s[0] contains address and s[2] contains Symbol name
-					if(is_app):
-						asymbol_lookup_table[is_app].append((int(s[0], 16), s[2].rstrip()))
-					else:
-						ksymbol_lookup_table.append((int(s[0], 16), s[2].rstrip()))
-	if debug:
-		# Printing the Created Symbol table
-		print('\n~~~~~~~~~~~~~~~~~~~~~~~~ SYMBOL TABLE START ~~~~~~~~~~~~~~~~~~~~~')
-		if(is_app):
-			for line in asymbol_lookup_table[is_app]:
-				print("{0:x} {1}".format(line[0], line[1]))
+
+def load_log_symbols(elf, index):
+	"""Keep executable symbols separate from data with overlapping ELF offsets."""
+	result = subprocess.run(['nm', '--defined-only', '-n', '-S', '-C', elf],
+							stdout=subprocess.PIPE, check=True, text=True, errors='replace')
+	code = []
+	if index == 0:
+		ksymbol_lookup_table.clear()
+	for line in result.stdout.splitlines():
+		fields = line.split(None, 2)
+		if len(fields) != 3:
+			continue
+		start, size_or_type, rest = fields
+		if len(size_or_type) == 1:
+			kind, name, size = size_or_type, rest, 0
 		else:
-			for line in ksymbol_lookup_table:
-				print("{0:x} {1}".format(line[0], line[1]))
-		print('~~~~~~~~~~~~~~~~~~~~~~~~SYMBOL TABLE END   ~~~~~~~~~~~~~~~~~~~~~')
+			kind, name = rest.split(None, 1)
+			size = int(size_or_type, 16)
+		if name.startswith('$'):
+			continue
+		start = int(start, 16)
+		if index == 0:
+			ksymbol_lookup_table.append((start, name))
+		if kind in ('T', 't', 'W', 'w'):
+			code.append(CodeSymbol(start, size, name))
+	# At the same address prefer a sized function over a linker label.
+	code.sort()
+	code_tables[index] = ([symbol.start for symbol in code], code)
 
-# Function to search the search_addr present in the Address to Symbol mapping table and print its corresponding symbol and related information
-def print_symbol(stack_addr, search_addr, is_app_symbol, bin_path, app_name):
-	table = asymbol_lookup_table[is_app_symbol] if is_app_symbol else ksymbol_lookup_table
-	low, high = 0, len(table)
-	# Find the last symbol whose address is not greater than search_addr.
-	while low < high:
-		mid = (low + high) // 2
-		if table[mid][0] <= search_addr:
-			low = mid + 1
-		else:
-			high = mid
 
-	index = low - 1
-	# The map does not give the last symbol's end, so only match its start.
-	if index < 0 or (index == len(table) - 1 and search_addr != table[index][0]):
-		if debug:
-			print('Symbol not found for address: {0} in map file'.format(hex(search_addr)))
-		return
+def code_symbol(index, address):
+	starts, symbols = code_tables.get(index, ((), ()))
+	pos = bisect_right(starts, address) - 1
+	if pos >= 0:
+		symbol = symbols[pos]
+		if address == symbol.start or address - symbol.start < symbol.size:
+			return symbol.name
+	return None
 
-	sname = table[index][1]
-	if stack_addr == 0x00000000:
-		print("\t  {:8}\t\t\t\t{}".format(hex(search_addr), sname.split('\t')[-1]))
-	elif is_app_symbol:
-		fname = subprocess.getoutput("arm-none-eabi-addr2line -e " + bin_path + app_name[is_app_symbol - 1] + "_dbg " + hex(search_addr))
-		if not ('??:' in fname):
-			print("{:8}\t {:8}\t {} binary    {: <45}  {}".format(hex(stack_addr), hex(search_addr), app_name[is_app_symbol - 1], (sname[:20] + "..." + sname[-20:]) if len(sname) > 40 else sname, "File not found" if "*?" in fname else fname))
-	else:
-		fname = subprocess.getoutput("arm-none-eabi-addr2line -e " + bin_path + "tinyara.axf " + hex(search_addr))
-		print("{:8}\t {:8}\t kernel binary    {: <45}  {}".format(hex(stack_addr), hex(search_addr), (sname[:20] + "..." + sname[-20:]) if len(sname) > 40 else sname, "File not found" if ":?" in fname else fname))
 
-# Function to Parse the input log file (which contains heap corruption data) and to print owner of corrupted node
-def print_heap_corruption_data(log_file, bin_path, app_name):
-	# Parse the contents based on tokens in log file.
-	with open(log_file) as searchfile:
-		for line in searchfile:
-			if 'allocated by code at addr' in line:
-							word = line.split(' ')
-							node = int(word[-1], 16)
-							print_symbol(0x00000000, node, 0, bin_path, app_name)
-							print_symbol(0x00000000, node, 1, bin_path, app_name)
+def lookup_source_lines(elf, addresses):
+	"""Feed addresses on stdin so large stack dumps use one binutils process per ELF."""
+	addresses = list(addresses)
+	result = subprocess.run(['arm-none-eabi-addr2line', '-f', '-C', '-e', elf],
+							input=''.join(hex(address) + '\n' for address in addresses),
+							stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace')
+	output = result.stdout.splitlines()
+	if result.returncode or len(output) != 2 * len(addresses):
+		return dict.fromkeys(addresses, (None, None))
+	locations = {}
+	for address, function, location in zip(addresses, output[::2], output[1::2]):
+		locations[address] = (function if function and function != '??' and not function.startswith('$') else None,
+							  location if location and not location.startswith('??:') else None)
+	return locations
 
-# Function to Parse the input log file (which contains current running work function) and to print its owner
-def print_running_work_function(log_file, bin_path, app_name):
-	# Parse the contents based on tokens in log file.
-	with open(log_file) as searchfile:
-		for line in searchfile:
-			if 'Running work function is' in line:
-							word = line.split(' ')
-							wf = word[-1]
-							node = int(wf[:-2], 16)
-							print_symbol(0x00000000, node, 0, bin_path, app_name)
-							print_symbol(0x00000000, node, 1, bin_path, app_name)
-
-# Function to Parse the input log file (which contains interrupt handler data) and to print its owner
-def print_interrupt_handler_data(log_file, bin_path, app_name):
-	# Parse the contents based on tokens in log file.
-	with open(log_file) as searchfile:
-		for line in searchfile:
-			if 'IRQ handler' in line:
-							word = line.split(' ')
-							node = int(word[-1], 16)
-							print_symbol(0x00000000, node, 0, bin_path, app_name)
-							print_symbol(0x00000000, node, 1, bin_path, app_name)
 
 # Function to return the address of a Symbol from mapping table
 # Returns None if the symbol is not present in the table (instead of
@@ -147,29 +117,20 @@ def symbol_table_lookup(addr, symbol_size=0):
 	if (addr is None):
 		return ('(Invalid address)', 0x0)
 
-	low = 0
-	high = len(ksymbol_lookup_table)
-	mid = (low + high) >> 1
-	premid = 0
-	# Check whether given address is within the 2 neighbour address range or not ?
-	while(not(addr >= ksymbol_lookup_table[mid][0] and addr < ksymbol_lookup_table[mid + 1][0])):
-
-		if(addr < ksymbol_lookup_table[mid][0]):
-			high = mid - 1
-
-		if(addr > ksymbol_lookup_table[mid][0]):
+	low, high = 0, len(ksymbol_lookup_table)
+	while low < high:
+		mid = (low + high) // 2
+		if ksymbol_lookup_table[mid][0] <= addr:
 			low = mid + 1
+		else:
+			high = mid
 
-		mid = (high + low) >> 1
-
-		if(mid == premid):
-			return None
-		if(mid + 1) >= len(ksymbol_lookup_table) or mid < 0:
-			return None
-
-		premid = mid
-
-	if symbol_size == 0:
-		return (ksymbol_lookup_table[mid][1], addr - ksymbol_lookup_table[mid][0])
-	else:
-		return (ksymbol_lookup_table[mid][1], ksymbol_lookup_table[mid + 1][0] - ksymbol_lookup_table[mid][0])
+	index = low - 1
+	if index < 0:
+		return None
+	start, name = ksymbol_lookup_table[index]
+	if low == len(ksymbol_lookup_table):
+		return (name, 0) if addr == start else None
+	if symbol_size:
+		return name, ksymbol_lookup_table[low][0] - start
+	return name, addr - start
