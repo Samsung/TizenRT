@@ -21,14 +21,12 @@
 # Gdb and NM tools are used to read the symbols
 
 from __future__ import print_function
-import re
 import os
-import string
-import sys, time
+import sys
 from getopt import GetoptError, getopt as GetOpt
 from dumpParser import dumpParser
 from logAnalyser.log_parser.logParser import logParser
-from logAnalyser.logPreprocessor import preprocessLogFile
+from logAnalyser.logPreprocessor import preprocessed_log
 
 # Global variables
 # Variable to check if board has kernel text in RAM region
@@ -54,7 +52,7 @@ def usage():
 	print('\t-r, --dump_file                 RAM/FLASH dump_file along with path')
 	print('\t-t, --log_file                  Enter Logfile which contains stackdump during assert')
 	print('\t-b, --bin_path                  Enter binary folder path other than default binary')
-	print('\t-c, --config_Path               Enter configuration file path for above binary')
+	print('\t-c, --config_path               Enter configuration file path for above binary')
 	print('\t-e, --elf_path                  Enter kernel elf file name')
 	print('\t    --arch=ARCH                 Target architecture (e.g. armv7-r). Fallback for dump parsing when .config is absent')
 	print('\t-h, --help                      Show help')
@@ -89,18 +87,18 @@ def usage():
 	sys.exit(1)
 
 	# Print TRAP output Header information i.e. log_file, dump file, elf files, etc.
-def print_trap_output_header(lparser):
+def print_trap_output_header(lparser, log_file):
 	print('')
 	print('')
 	print('*************************************************************')
-	print('log_file                    :', lparser.log_file)
+	print('log_file                    :', log_file)
 	if (lparser.g_app_idx > 0):
 		print('Number of binaries          : %d [kernel + apps]' % (lparser.g_app_idx + 1))
 	else:
 		print('Number of binary            : 1 [kernel]')
 	print('"kernel" elf_file           :', lparser.elf)
 	for app_idx in range(lparser.g_app_idx):
-		print('"' + lparser.app_name[app_idx] + '"', 'elf_file            :', lparser.bin_path + lparser.app_name[app_idx] + '_dbg ')
+		print('"' + lparser.app_name[app_idx] + '"', 'elf_file            :', lparser.app_elfs[app_idx] or '(ELF unavailable)')
 	print('*************************************************************')
 	print('')
 
@@ -147,9 +145,9 @@ def check_path(log_file, dump_file, elf_path):
 			for line in lines:
 				if 'EXEEXT =' in line:
 					ext = (line.split("=")[1].strip())
-		elf = (BIN_PATH + 'tinyara' + ext)
+		elf = (os.path.join(BIN_PATH, 'tinyara' + ext))
 	else:
-		elf = BIN_PATH + elf_path
+		elf = os.path.join(BIN_PATH, elf_path)
 
 	# check either if log file or dump file, one of them exists.
 	if not log_file and not dump_file:
@@ -176,16 +174,12 @@ def main():
 	log_file = None
 	elf = None
 	elf_path = None
-	framePointer = 0
-	stackPointer = 0
-	programCounter = 0
-	stackSize = 0
 	global have_ram_kernel_text
 	global xip_enabled
 	global arch_family_v7r
 
 	try:
-		opts, args = GetOpt(sys.argv[1:],'r:t:b:c:e:h', ['dump_file=','log_file=','bin_path=','config_path=','elf_path=','help','arch='])
+		opts, _ = GetOpt(sys.argv[1:],'r:t:b:c:e:h', ['dump_file=','log_file=','bin_path=','config_path=','config_Path=','elf_path=','help','arch='])
 	except GetoptError as e:
 		print(' ')
 		print(' ')
@@ -200,12 +194,10 @@ def main():
 		elif opt in ('-t', '--log_file'):
 			log_file = arg
 		elif opt in ('-b', '--bin_path'):
-			bin_path = arg
-			BIN_PATH = bin_path
-		elif opt in ('-c', '--config_path'):
-			config_path = arg
-			CONFIG_PATH = config_path
-		elif opt in ('-e', '--elf_ext'):
+			BIN_PATH = arg
+		elif opt in ('-c', '--config_path', '--config_Path'):
+			CONFIG_PATH = arg
+		elif opt in ('-e', '--elf_path'):
 			elf_path = arg
 		elif opt == '--arch':
 			arch_arg = arg
@@ -236,14 +228,9 @@ def main():
 			# Instance for assert log Parsing
 			lparser = logParser(elf = elf, log_file = log_file, bin_path = BIN_PATH, config_path = CONFIG_PATH, xip_enabled = xip_enabled, have_ram_kernel_text =have_ram_kernel_text)
 
-			# preprocess the log files
-			preprocessLogFile(lparser)
-
-			# Print TRAP output Header information i.e. log_file, dump file, elf files, etc.
-			print_trap_output_header(lparser)
-
-			# Function to parse the assert/crash log
-			lparser.parse_log()
+			with preprocessed_log(lparser):
+				print_trap_output_header(lparser, log_file)
+				lparser.parse_log()
 
 		elif arch_family_v7r:
 			# Calling the Constructor with the initial set of arguments
@@ -260,8 +247,9 @@ def main():
 			return None
 
 	except Exception as e:
-		print("ERROR:", e)
+		print("ERROR:", e, file=sys.stderr)
+		return 1
 
 
 if __name__ == '__main__':
-	main()
+	sys.exit(main())

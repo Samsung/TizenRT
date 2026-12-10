@@ -20,273 +20,74 @@
 # Description: Contains functions for finding crash point and crash type from log files
 
 from __future__ import print_function
-import os
+import re
+
 import logAnalyser.logUtils as logUtils
 import utils
 
 
-assertion_details = logUtils.assertion_details
-register_dump = logUtils.register_dump
-
-partition_string = logUtils.partition_string
-
-
-pc_value = 0
-lr_value = 0
-is_app_crash = 0
-is_kernel_crash = 0
-assertline = ""
-
-
 def extract_crash_info(parser):
-    global pc_value, lr_value, assertline
-    current_line = ""
-    
-    # Parse the contents based on tokens in log file.
-    with open(parser.log_file) as searchfile:
-        for line in searchfile:
-            if partition_string in line:
-                line = next(searchfile)
-                current_line = line
-                line = next(searchfile)
-                continue
-            if current_line == register_dump:
-                word = line.split(':')
+    pc = lr = assert_pc = None
+    assertion = ''
+    with open(parser.log_file) as source:
+        for line in logUtils.section_lines(source, (logUtils.assertion_details.strip(),)):
+            if 'Assertion failed' in line:
+                assertion = line.strip()
+            match = re.search(r'Assert location \(PC\)\s*:\s*(?:0x)?([0-9a-fA-F]+)\s*$', line)
+            if match:
+                assert_pc = int(match.group(1), 16)
 
-                # word[1] contains the register name i.e R0 or R8
-                reg = word[1].split()
-
-                if reg[0] == 'R8':
-                    t = word[2].split( )
-
-                    # Check for corruption of PC value in logs
-                    if (len(word[2].split( )) != 8):
-                        print('\nAssert logs are corrupted, and we are not able to determine the value of PC.\n')
-                        continue
-
-                    # Last subword of word[2] contains the PC value
-                    pc_value = int(t[-1],16)
-                    lr_value = int(t[-2],16)
-                    continue
-
-            # Get the assert location PC value
-            if current_line == assertion_details and "Assertion failed" in line:
-                assertline = line
-            if 'Assert location (PC) :' in line:
-                word = line.split(':')
-                #word[2] contains the g_assertpc value
-                parser.g_assertpc = int(word[2].strip(),16)
-                
+        source.seek(0)
+        for line in logUtils.section_lines(source, logUtils.register_headings, before_saved_tasks=True):
+            regs = logUtils.registers_from_row(line)
+            if regs:
+                lr, pc = (int(value, 16) for value in regs[-2:])
+                break
+    return pc or assert_pc, lr, assertion
 
 
-def check_app_crash(parser):
-    global pc_value, lr_value, is_app_crash, assertline
-
-    address1 = hex(lr_value)
-    address2 = hex(pc_value)
-    result = 0
-    # Check for lr & pc values in application text address range
-    if (pc_value != 00000000):
-        for app_idx in range(parser.g_app_idx):
-            if (address1 >= hex(parser.g_stext_app[app_idx]) and address1 < hex(parser.g_etext_app[app_idx])):
-                if parser.xip_enabled:
-                    addr = lr_value
-                else:
-                    addr = lr_value - int(hex(parser.g_stext_app[app_idx]), 16)
-                f = os.popen('arm-none-eabi-addr2line -a -f -e ' + parser.bin_path + parser.app_name[app_idx] + '_dbg ' + hex(addr))
-                result = f.read()
-                if '??' not in result and '$d' not in result:
-                    is_app_crash = 1
-                    print('\n1. Crash Binary             : {0}'.format(parser.app_name[app_idx]))
-                    logUtils.print_crash_type(parser, assertline)
-                    if (parser.crash_type_assert == False):
-                        print('3. Crash point (PC or LR)')
-                        print('\n\t[ Caller - return address (LR) - of the function which has caused the crash ]')
-                        logUtils.format_output(result, "")
-            if (address2 >= hex(parser.g_stext_app[app_idx]) and address2 < hex(parser.g_etext_app[app_idx])):
-                if parser.xip_enabled:
-                    addr = pc_value
-                else:
-                    addr = pc_value - int(hex(parser.g_stext_app[app_idx]), 16)
-                f = os.popen('arm-none-eabi-addr2line -a -f -e ' + parser.bin_path + parser.app_name[app_idx] + '_dbg ' + hex(addr))
-                result = f.read()
-                if '??' not in result and '$d' not in result:
-                    if (not is_app_crash):
-                        print('\n1. Crash Binary             : {0}'.format(parser.app_name[app_idx]))
-                        logUtils.print_crash_type(parser, assertline)
-                        if (parser.crash_type_assert == False):
-                            print('3. Crash point (PC or LR)')
-                    is_app_crash = 1
-                    if (parser.crash_type_assert == False):
-                        print('\n\t[ Current location (PC) of assert ]')
-                        logUtils.format_output(result, "")
-                if ((addr - 4) > 0x0):
-                    f = os.popen('arm-none-eabi-addr2line -a -f -e ' + parser.bin_path + parser.app_name[app_idx] + '_dbg ' + hex(addr - 4))
-                    result1 = f.read()
-                    if '??' not in result1 and '$d' not in result1:
-                        if (parser.crash_type_assert == False):
-                            print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                            logUtils.format_output(result1, "of (pc - 4)")
-                if ((addr - 8) > 0x0):
-                    f = os.popen('arm-none-eabi-addr2line -a -f -e ' + parser.bin_path + parser.app_name[app_idx] + '_dbg ' + hex(addr - 8))
-                    result2 = f.read()
-                    if '??' not in result2 and '$d' not in result2:
-                        if (parser.crash_type_assert == False):
-                            print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                            logUtils.format_output(result2, "of (pc - 8)")
-
-    # Scenario when up_registerdump() is not present in dump logs, use g_assertpc value to give crash point
-    else:
-        address1 = hex(parser.g_assertpc)
-        for app_idx in range(parser.g_app_idx):
-            if (address1 >= hex(parser.g_stext_app[app_idx]) and address1 < hex(parser.g_etext_app[app_idx])):
-                if parser.xip_enabled:
-                    addr = parser.g_assertpc
-                else:
-                    addr = parser.g_assertpc - int(hex(parser.g_stext_app[app_idx]), 16)
-                f = os.popen('arm-none-eabi-addr2line -a -f -e ' + parser.bin_path + parser.app_name[app_idx] + '_dbg ' + hex(addr))
-                result = f.read()
-                if '??' not in result and '$d' not in result:
-                    is_app_crash = 1
-                    print('\n1. Crash Binary             : {0}'.format(parser.app_name[app_idx]))
-                    logUtils.print_crash_type(parser, assertline)
-                    if (parser.crash_type_assert == False):
-                        print('3. Crash point (PC or LR)')
-                        print('\n\t[ Current location (PC) of assert ]')
-                        logUtils.format_output(result, "")
-                if ((addr - 4) > 0x0):
-                    f = os.popen('arm-none-eabi-addr2line -a -f -e ' + parser.bin_path + parser.app_name[app_idx] + '_dbg ' + hex(addr - 4))
-                    result1 = f.read()
-                    if '??' not in result1 and '$d' not in result1:
-                        if (parser.crash_type_assert == False):
-                            print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                            logUtils.format_output(result1, "of (pc - 4)")
-                if ((addr - 8) > 0x0):
-                    f = os.popen('arm-none-eabi-addr2line -a -f -e ' + parser.bin_path + parser.app_name[app_idx] + '_dbg ' + hex(addr - 8))
-                    result2 = f.read()
-                    if '??' not in result2 and '$d' not in result2:
-                        if (parser.crash_type_assert == False):
-                            print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                            logUtils.format_output(result2, "of (pc - 8)")
+def print_location(symbol, suffix=''):
+    print('\t- symbol addr {0}       : {1:#010x}'.format(suffix, symbol.elf_address))
+    print('\t- function name {0}     : {1}'.format(suffix, symbol.function or '??'))
+    print('\t- file {0}              : {1}'.format(suffix, symbol.location or '??'))
 
 
-
-def check_kernel_crash(parser):
-    global pc_value, lr_value, is_kernel_crash, assertline
-
-    address1 = hex(lr_value)
-    address2 = hex(pc_value)
-    result = 0
-
-    # Check for lr & pc values in kernel text address range
-    if (not is_app_crash) and (pc_value != 00000000):
-        address1 = hex(lr_value)
-        if (address1 >= hex(parser.g_stext_flash) and address1 < hex(parser.g_etext_flash)) or (address1 >= hex(parser.g_stext_ram) and address1 < hex(parser.g_etext_ram)):
-            # If yes, print the crash point using addr2line
-            f = os.popen('arm-none-eabi-addr2line -a -f -e' + parser.elf + ' ' + hex(lr_value))
-            result = f.read()
-            if '??' not in result and '$d' not in result:
-                is_kernel_crash = 1
-                print('1. Crash Binary             : kernel')
-                logUtils.print_crash_type(parser, assertline)
-                if (parser.crash_type_assert == False):
-                    print('3. Crash point (PC or LR)')
-                    print('\n\t[ Caller - return address (LR) - of the function which has caused the crash ]')
-                    logUtils.format_output(result, "")
-        if (address2 >= hex(parser.g_stext_flash) and address2 < hex(parser.g_etext_flash)) or (address2 >= hex(parser.g_stext_ram) and address2 < hex(parser.g_etext_ram)):
-            f = os.popen('arm-none-eabi-addr2line -a -f -e' + parser.elf + ' ' + hex(pc_value))
-            result = f.read()
-            if '??' not in result and '$d' not in result:
-                if (not is_kernel_crash):
-                    print('1. Crash Binary             : kernel')
-                    logUtils.print_crash_type(parser, assertline)
-                    if (parser.crash_type_assert == False):
-                        print('3. Crash point (PC or LR)')
-                is_kernel_crash = 1
-                if (parser.crash_type_assert == False):
-                    print('\n\t[ Current location (PC) of assert ]')
-                    logUtils.format_output(result, "")
-            if ((pc_value - 4) > 0x0):
-                f = os.popen('arm-none-eabi-addr2line -a -f -e' + parser.elf + ' ' + hex(pc_value - 4))
-                result1 = f.read()
-                if '??' not in result1 and '$d' not in result1:
-                    if (parser.crash_type_assert == False):
-                        print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                        logUtils.format_output(result1, "of (pc - 4)")
-            if ((pc_value - 8) > 0x0):
-                f = os.popen('arm-none-eabi-addr2line -a -f -e' + parser.elf + ' ' + hex(pc_value - 8))
-                result2 = f.read()
-                if '??' not in result2 and '$d' not in result2:
-                    if (parser.crash_type_assert == False):
-                        print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                        logUtils.format_output(result2, "of (pc - 8)")
-
-    # Scenario when up_registerdump() is not present in dump logs, use g_assertpc value to give crash point
-    if (pc_value == 00000000 and parser.g_assertpc):
-        address1 = hex(parser.g_assertpc)
-        if (address1 >= hex(parser.g_stext_flash) and address1 < hex(parser.g_etext_flash)) or (address1 >= hex(parser.g_stext_ram) and address1 < hex(parser.g_etext_ram)):
-            # If yes, print the crash point using addr2line
-            f = os.popen('arm-none-eabi-addr2line -a -f -e' + parser.elf + ' ' + hex(parser.g_assertpc))
-            result = f.read()
-            if '??' not in result and '$d' not in result:
-                is_kernel_crash = 1
-                print('1. Crash Binary             : kernel')
-                logUtils.print_crash_type(parser, assertline)
-                if (parser.crash_type_assert == False):
-                    print('3. Crash point (PC or LR)')
-                    print('\n\t[ Current location (PC) of assert ]')
-                    logUtils.format_output(result, "")
-            if ((parser.g_assertpc - 4) > 0x0):
-                f = os.popen('arm-none-eabi-addr2line -a -f -e' + parser.elf + ' ' + hex(parser.g_assertpc - 4))
-                result1 = f.read()
-                if '??' not in result1 and '$d' not in result1:
-                    if (parser.crash_type_assert == False):
-                        print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                        logUtils.format_output(result1, "of (pc - 4)")
-            if ((parser.g_assertpc - 8) > 0x0):
-                f = os.popen('arm-none-eabi-addr2line -a -f -e' + parser.elf + ' ' + hex(parser.g_assertpc - 8))
-                result2 = f.read()
-                if '??' not in result2 and '$d' not in result2:
-                    if (parser.crash_type_assert == False):
-                        print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
-                        logUtils.format_output(result2, "of (pc - 8)")
-
-
-
-# API to find crash binary, crash point and crash type from assert log
 def find_crash_point(parser):
-    global is_app_crash, is_kernel_crash, assertline
+    parser.g_stext_flash = utils.get_address_of_symbol('_stext_flash')
+    parser.g_etext_flash = utils.get_address_of_symbol('_etext_flash')
+    if parser.have_ram_kernel_text:
+        parser.g_stext_ram = utils.get_address_of_symbol('_stext_ram')
+        parser.g_etext_ram = utils.get_address_of_symbol('_etext_ram')
 
-    parser.g_stext_flash = utils.get_address_of_symbol("_stext_flash")
-    parser.g_etext_flash = utils.get_address_of_symbol("_etext_flash")
-    if (parser.have_ram_kernel_text):
-        parser.g_stext_ram = utils.get_address_of_symbol("_stext_ram")
-        parser.g_etext_ram = utils.get_address_of_symbol("_etext_ram")
-
-    # Parse the contents based on tokens in log file.
-    # pc_value, lr_value, assertline 
-    extract_crash_info(parser)
-    
-                
+    pc, lr, assertion = extract_crash_info(parser)
+    current = logUtils.resolve_address(parser, pc)
+    caller = logUtils.resolve_address(parser, lr)
     print('-----------------------------------------------------------------------------------------')
-    
-    # Check for application crash
-    check_app_crash(parser)
-
-    # Check for kernel crash 
-    check_kernel_crash(parser)
-    
-
-    if (not is_app_crash) and (not is_kernel_crash):
-        print('1. Crash Binary             : NA')
-        logUtils.print_crash_type(parser, assertline)
-        if (parser.crash_type_assert == False):
-            print('3. Crash point (PC or LR)')
-            # Parse the contents based on tokens in log file.
-            with open(parser.log_file) as searchfile:
-                for line in searchfile:
-                    # If PC value is invalid, show invalid PC
-                    if 'PC value might be invalid' in line:
-                        print('\tPC value might be invalid.')
-            print('\t-  PC & LR values not in any text range! No probable crash point detected.')
-            
+    print('1. Crash Binary             : {}'.format(
+        logUtils.binary_name(parser, current.binary) if current else 'NA'))
+    parser.crash_type_assert = False
+    logUtils.print_crash_type(parser, assertion)
+    if not parser.crash_type_assert:
+        print('3. Crash point (PC or LR)')
+    if lr:
+        name = logUtils.binary_name(parser, caller.binary) if caller else 'unknown'
+        print('\n\t[ Caller - return address (LR) {:#010x}; binary: {} ]'.format(lr, name))
+        if caller:
+            print_location(caller)
+    if not current:
+        if pc:
+            print('\t- No text range identified for PC {:#010x}.'.format(pc))
+        else:
+            print('\t- No fault PC recorded.')
+        return
+    if parser.crash_type_assert:
+        return
+    print('\n\t[ Current location (PC) of assert ]')
+    print_location(current)
+    for offset in (4, 8):
+        if pc <= offset:
+            continue
+        nearby = logUtils.resolve_address(parser, pc - offset)
+        if nearby and nearby.binary == current.binary and (nearby.function or nearby.location):
+            print('\n\t[ Exact crash point might be -4 or -8 bytes from the PC ]')
+            print_location(nearby, 'of (pc - {})'.format(offset))
