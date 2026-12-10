@@ -127,159 +127,102 @@ int pthread_join_internal(pthread_t thread, FAR pthread_addr_t *pexit_value, boo
 {
 	FAR struct tcb_s *rtcb = this_task();
 	FAR struct task_group_s *group = rtcb->group;
-	FAR struct join_s *pjoin;
-	int ret;
+	FAR struct task_join_s *join;
+	FAR struct tcb_s *tcb;
+	int ret = OK;
 
-	svdbg("thread=%d group=%p\n", thread, group);
-	DEBUGASSERT(group);
+	sinfo("thread=%d blocking=%d\n", thread, blocking);
+
+	if (blocking) {
+		/* pthread_join() is a cancellation point */
+
+		enter_cancellation_point();
+	}
+
+	nxrmutex_lock(&group->tg_mutex);
+
+	tcb = nxsched_get_tcb((pid_t)thread);
+	if (tcb == NULL || (tcb->flags & TCB_FLAG_JOIN_COMPLETED) != 0) {
+		ret = pthread_findjoininfo(group, (pid_t)thread, &join, false);
+		if (ret == OK) {
+			/* Destroy the join information after obtain the exit value */
+
+			if (pexit_value != NULL) {
+				*pexit_value = join->exit_value;
+			}
+
+			pthread_destroyjoin(group, join);
+		} else {
+			ret = ESRCH;
+		}
+
+		goto errout;
+	}
 
 	/* First make sure that this is not an attempt to join to
 	 * ourself.
 	 */
 
-	if ((pid_t)thread == rtcb->pid) {
-		return EDEADLK;
+	if (tcb == rtcb) {
+		ret = EDEADLK;
+		goto errout;
 	}
 
-	/* Make sure no other task is mucking with the data structures
-	 * while we are performing the following operations.  NOTE:
-	 * we can be also sure that pthread_exit() will not execute
-	 * because it will also attempt to get this semaphore.
+	/* Task was detached or not a pthread, return EINVAL */
+
+	if ((tcb->group != group) ||
+	    (tcb->flags & TCB_FLAG_DETACHED) != 0) {
+		ret = EINVAL;
+		goto errout;
+	}
+
+	/* The thread is still running.  A non-blocking join does not wait
+	 * for the thread exit; it reports the condition with EBUSY instead.
 	 */
 
-	(void)pthread_sem_take(&group->tg_joinsem);
+	if (!blocking) {
+		ret = EBUSY;
+		goto errout;
+	}
 
-	/* Find the join information associated with this thread.
-	 * This can fail for one of three reasons:  (1) There is no
-	 * thread associated with 'thread,' (2) the thread is a task
-	 * and does not have join information, or (3) the thread
-	 * was detached and has exited.
+	/* Relinquish the data set semaphore.  Since pre-emption is
+	 * disabled, we can be certain that no task has the
+	 * opportunity to run between the time we relinquish the
+	 * join semaphore and the time that we wait on the thread exit
+	 * semaphore.
 	 */
 
-	pjoin = pthread_findjoininfo(group, (pid_t)thread);
-	if (!pjoin) {
-		/* Determine what kind of error to return */
+	sq_addfirst(&rtcb->join_entry, &tcb->join_queue);
 
-		FAR struct tcb_s *tcb = sched_gettcb((pthread_t)thread);
+	nxrmutex_unlock(&group->tg_mutex);
 
-		sdbg("Could not find thread data\n");
+	/* Take the thread's thread exit semaphore.  We will sleep here
+	 * until the thread exits.  We need to exercise caution because
+	 * there could be multiple threads waiting here for the same
+	 * pthread to exit.
+	 */
 
-		/* Case (1) or (3) -- we can't tell which.  Assume (3) */
+	nxsem_wait_uninterruptible(&rtcb->join_sem);
 
-		if (!tcb) {
-			ret = ESRCH;
-		}
+	nxrmutex_lock(&group->tg_mutex);
 
-		/* The thread is still active but has no join info.  In that
-		 * case, it must be a task and not a pthread.
-		 */
+	/* The thread has exited! Get the thread exit value */
 
-		else {
-			ret = EINVAL;
-		}
+	if (pexit_value != NULL) {
+		*pexit_value = rtcb->join_val;
+	}
 
-		(void)pthread_sem_give(&group->tg_joinsem);
+errout:
+	nxrmutex_unlock(&group->tg_mutex);
+
+	if (blocking) {
+		leave_cancellation_point();
+	}
+
+	if (pexit_value) {
+		sinfo("Returning %d, exit_value %p\n", ret, *pexit_value);
 	} else {
-		/* NOTE: sched_lock() is not enough for SMP because
-		 * another CPU would continue the pthread and exit
-		 * sequences so need to protect it with a critical section
-		 */
-
-#ifdef CONFIG_SMP
-		irqstate_t flags = enter_critical_section();
-#endif
-		/* We found the join info structure.  Increment for the reference
-		 * to the join structure that we have.  This will keep things
-		 * stable for we have to do
-		 */
-
-		sched_lock();
-		pjoin->crefs++;
-
-		/* Check if the thread is still running.  If not, then things are
-		 * simpler.  There are still race conditions to be concerned with.
-		 * For example, there could be multiple threads executing in the
-		 * 'else' block below when we enter!
-		 */
-
-		if (pjoin->terminated) {
-			svdbg("Thread has terminated\n");
-
-			/* Get the thread exit value from the terminated thread. */
-
-			if (pexit_value) {
-				svdbg("exit_value=0x%p\n", pjoin->exit_value);
-				*pexit_value = pjoin->exit_value;
-			}
-		} else {
-			svdbg("Thread is still running\n");
-
-			if (blocking == true) {
-				/* Relinquish the data set semaphore.  Since pre-emption is
-				 * disabled, we can be certain that no task has the
-				 * opportunity to run between the time we relinquish the
-				 * join semaphore and the time that we wait on the thread exit
-				 * semaphore.
-				 */
-
-				(void)pthread_sem_give(&group->tg_joinsem);
-
-				/* Take the thread's thread exit semaphore.  We will sleep here
-				 * until the thread exits.  We need to exercise caution because
-				 * there could be multiple threads waiting here for the same
-				 * pthread to exit.
-				 */
-
-				(void)pthread_sem_take(&pjoin->exit_sem);
-
-				/* The thread has exited! Get the thread exit value */
-
-				if (pexit_value) {
-					*pexit_value = pjoin->exit_value;
-					svdbg("exit_value=0x%p\n", pjoin->exit_value);
-				}
-
-				/* Post the thread's data semaphore so that the exiting thread
-				 * will know that we have received the data.
-				 */
-
-				(void)pthread_sem_give(&pjoin->data_sem);
-
-				/* Retake the join semaphore, we need to hold this when
-				 * pthread_destroyjoin is called.
-				 */
-
-				(void)pthread_sem_take(&group->tg_joinsem);
-			} else {
-				sdbg("fail to get exit value\n");
-
-				sched_unlock();
-				pjoin->crefs--;
-				(void)pthread_sem_give(&group->tg_joinsem);
-				return EBUSY;
-			}
-		}
-
-		/* Pre-emption is okay now. The logic still cannot be re-entered
-		 * because we hold the join semaphore
-		 */
-
-		sched_unlock();
-
-#ifdef CONFIG_SMP
-		leave_critical_section(flags);
-#endif
-
-		/* Release our reference to the join structure and, if the reference
-		 * count decrements to zero, deallocate the join structure.
-		 */
-
-		if (--pjoin->crefs <= 0) {
-			(void)pthread_destroyjoin(group, pjoin);
-		}
-
-		(void)pthread_sem_give(&group->tg_joinsem);
-		ret = OK;
+		sinfo("Returning %d\n", ret);
 	}
 
 	return ret;
