@@ -50,7 +50,7 @@ def _reachable(graph, start):
 def _cycles(edges):
     """Return strongly connected sets, including self-waits, without recursion."""
     graph, reverse = {}, {}
-    for waiter, holder, sem in edges:
+    for waiter, holder, _ in edges:
         graph.setdefault(waiter, set()).add(holder)
         reverse.setdefault(holder, set()).add(waiter)
     remaining = set(graph) | set(reverse)
