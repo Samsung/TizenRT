@@ -881,35 +881,39 @@ int smartfs_mount(struct smartfs_mountpt_s *fs, bool writeable)
 	 */
 
 	fs->fs_rootsector = SMARTFS_ROOT_DIR_SECTOR + fs->fs_llformat.rootdirnum;
+#endif							/* CONFIG_SMARTFS_MULTI_ROOT_DIRS */
 
-#else  /* CONFIG_SMARTFS_MULTI_ROOT_DIRS */
-#if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_SMARTFS)
+#if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_SMARTFS) && !defined(CONFIG_SMARTFS_MULTI_ROOT_DIRS)
 	/* Now add ourselves to the linked list of SMART mounts */
 
 	fs->fs_next = g_mounthead;
 	g_mounthead = fs;
 #endif
 
-	fs->fs_rwbuffer = fs_heap_malloc(fs->fs_llformat.availbytes);
-	fs->fs_workbuffer = fs_heap_malloc(WORKBUFFER_SIZE);
+#ifdef CONFIG_SMARTFS_DYNAMIC_HEADER
+	fs->fs_chunk_buffer = (uint8_t *)kmm_malloc(fs->fs_llformat.availbytes);
+#endif
+	fs->fs_rwbuffer = (char *)kmm_malloc(fs->fs_llformat.availbytes);
+	fs->fs_workbuffer = (char *)kmm_malloc(256);
 	fs->fs_rootsector = SMARTFS_ROOT_DIR_SECTOR;
-
-#endif /* CONFIG_SMARTFS_MULTI_ROOT_DIRS */
 
 	/* We did it! */
 
-	fs->fs_mounted = true;
-
-	finfo("SMARTFS:\n");
-	finfo("\t    Sector size:     %d\n", fs->fs_llformat.sectorsize);
-	finfo("\t    Bytes/sector     %d\n", fs->fs_llformat.availbytes);
-	finfo("\t    Num sectors:     %d\n", fs->fs_llformat.nsectors);
-	finfo("\t    Free sectors:    %d\n", fs->fs_llformat.nfreesectors);
-	finfo("\t    Max filename:    %d\n", CONFIG_SMARTFS_MAXNAMLEN);
-#ifdef CONFIG_SMARTFS_MULTI_ROOT_DIRS
-	finfo("\t    RootDirEntries:  %d\n", fs->fs_llformat.nrootdirentries);
+	fs->fs_mounted = TRUE;
+#ifdef CONFIG_SMARTFS_ENTRY_TIMESTAMP
+	fs->entry_seq = 0;
 #endif
-	finfo("\t    RootDirSector:   %d\n", fs->fs_rootsector);
+
+	fdbg("\t    SMARTFS:\n");
+	fdbg("\t    Sector size:     %d\n", fs->fs_llformat.sectorsize);
+	fdbg("\t    Bytes/sector     %d\n", fs->fs_llformat.availbytes);
+	fdbg("\t    Num sectors:     %d\n", fs->fs_llformat.nsectors);
+	fdbg("\t    Free sectors:    %d\n", fs->fs_llformat.nfreesectors);
+	fdbg("\t    Max filename:    %d\n", fs->fs_llformat.namesize);
+#ifdef CONFIG_SMARTFS_MULTI_ROOT_DIRS
+	fdbg("\t    RootDirEntries:  %d\n", fs->fs_llformat.nrootdirentries);
+#endif
+	fdbg("\t    RootDirSector:   %d\n", fs->fs_rootsector);
 
 errout:
 	return ret;
@@ -2258,8 +2262,347 @@ ssize_t smartfs_append_data(FAR struct smartfs_mountpt_s *fs, FAR struct smartfs
  ****************************************************************************/
 
 #if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_SMARTFS)
-FAR struct smartfs_mountpt_s *smartfs_get_first_mount(void)
+struct smartfs_mountpt_s *smartfs_get_first_mount(void)
 {
 	return g_mounthead;
 }
 #endif
+
+/****************************************************************************
+ * Name: smartfs_invalidate_old_entry
+ *
+ * Description: If we found 2 entry that is point to same sector,
+ *              we compare timestamp, and release old one.
+ *
+ ****************************************************************************/
+
+int smartfs_invalidate_old_entry(struct smartfs_mountpt_s *fs, uint16_t logsector, sq_queue_t *entry_queue, struct sector_recover_info_s *info)
+{
+	struct sector_entry_queue_s *tmp;
+	struct sector_entry_queue_s *firstparent = NULL;
+	struct sector_entry_queue_s *secondparent = NULL;
+	int ret = OK;
+	int count = 0;
+
+	/* Find same parent sector that is point to us */
+	tmp = (struct sector_entry_queue_s *)sq_peek(entry_queue);
+	while (tmp != NULL) {
+		if (tmp->logsector == logsector) {
+			fvdbg("found logsector : %d parent : %d\n", logsector, tmp->parentsector);
+			if (count == 0) {
+				firstparent = tmp;
+				count++;
+			} else if (count == 1) {
+				secondparent = tmp;
+				count++;
+				break;
+			}
+		}
+		tmp = (struct sector_entry_queue_s *)sq_next(tmp);
+	}
+
+	/* OK, we found 2 parents, now release old one, that is probably source path of rename */
+	if (count == 2) {
+		fdbg("firstparent logsector : %d parentsector : %d parentoffset : %d time : %d\n", firstparent->logsector,\
+			firstparent->parentsector, firstparent->parentoffset, firstparent->time);
+		fdbg("secondparent logsector : %d parentsector : %d parentoffset : %d time : %d\n", secondparent->logsector,\
+			secondparent->parentsector, secondparent->parentoffset, secondparent->time);
+		if (firstparent->time > secondparent->time) {
+			ret = smartfs_invalidateentry(fs, secondparent->parentsector, secondparent->parentoffset);
+			if (ret == OK) {
+				info->cleanedentries++;
+			}
+		} else {
+			ret = smartfs_invalidateentry(fs, firstparent->parentsector, firstparent->parentoffset); 
+			if (ret == OK) {
+				info->cleanedentries++;
+			}
+		}
+	}
+	return ret;
+}
+
+/****************************************************************************
+ * Name: smartfs_scan_entry
+ *
+ * Description: Scan all active logical sectors.
+ *              Compare with physical sector Map from blockdriver, mark sector
+ *              which is aligned with logical sector.
+ *              If current sector has invalid child or next sector, clean it.
+ *
+ ****************************************************************************/
+
+int smartfs_scan_entry(struct smartfs_mountpt_s *fs, char *map, struct sector_recover_info_s *info)
+{
+	int ret = OK;
+	struct sector_entry_queue_s *nodeitem;
+	struct sector_entry_queue_s *node;
+	sq_queue_t entry_queue;
+	struct smart_read_write_s readwrite;
+	struct smartfs_entry_header_s *entry;
+	struct smartfs_chain_header_s *header;
+	uint32_t timestamp;
+	uint16_t logsector;
+	uint16_t nextsector;
+	uint16_t firstsector;
+	uint16_t offset;
+	uint8_t type;
+	uint8_t entrytype;
+	uint16_t entrysize = sizeof(struct smartfs_entry_header_s) + fs->fs_llformat.namesize;
+	
+	sq_init(&entry_queue);
+
+	/* Fill Node for Rootsector and add to queue */
+	nodeitem = (struct sector_entry_queue_s *)kmm_malloc(sizeof(struct sector_entry_queue_s));
+	if (!nodeitem) {
+		return -ENOMEM;
+	}
+	nodeitem->logsector = fs->fs_rootsector;
+	nodeitem->parentsector = 0;
+	nodeitem->parentoffset = 0;
+	nodeitem->type = SMARTFS_SECTOR_TYPE_DIR;
+	nodeitem->time = 0;
+	sq_addlast((FAR sq_entry_t *)nodeitem, &entry_queue);
+	
+	node = (struct sector_entry_queue_s *)sq_peek(&entry_queue);
+	while (node != NULL) {
+		logsector = node->logsector;
+		type = node->type;
+
+		/* Actually This Must not happened, But skip recovery process to clean later */
+		if (type != SMARTFS_SECTOR_TYPE_DIR && type != SMARTFS_SECTOR_TYPE_FILE) {
+			fdbg("Error, node is neither of type 'directory', nor 'file', type : %d\n", type);
+			continue;
+		}
+
+		while ((logsector != SMARTFS_ERASEDSTATE_16BIT) && (logsector < fs->fs_llformat.nsectors)) {
+			/* Read all of entries in current sector */
+			smartfs_setbuffer(&readwrite, logsector, 0, fs->fs_llformat.availbytes, (uint8_t *)fs->fs_rwbuffer);
+			ret = FS_IOCTL(fs, BIOC_READSECT, (unsigned long)&readwrite);
+			/* If current sector is not valid, move to next sector */
+			if (ret < 0) {
+				fdbg("Error reading sector %d data, ret : %d\n", readwrite.logsector, ret);
+				break;
+			}
+			
+			/* Check it is already marked */
+			ret = IS_SECTOR_REMAIN(map, logsector);
+			if (ret == 0) {
+				/* Already marked by other sector, we will find them & release it */
+				fvdbg("Already Marked. ret : %d logsector : %d\n", ret, logsector);
+				ret = smartfs_invalidate_old_entry(fs, logsector, &entry_queue, info);
+				if (ret != OK) {
+					/* TODO if failed, what should we do ? */
+					fdbg("Invalidate failed sector : %d\n", logsector);
+				} else {
+					/* Already checked previously so we will check next node */
+					break;
+				}
+			} else if (ret != SMARTFS_ERASEDSTATE_16BIT) {
+				/* Otherwise, mark it */
+				fvdbg("Set to Used!! logsector : %d ret : %d\n", logsector, ret);
+				SET_TO_USED(map, logsector);
+			}
+			
+			/* Point header to the read data to get used byte count */
+			header = (struct smartfs_chain_header_s *)fs->fs_rwbuffer;
+			nextsector = SMARTFS_NEXTSECTOR(header);
+
+			/* If it is directory, we will check saved entry in current sector and put each entry to queue */
+			if (type == SMARTFS_SECTOR_TYPE_DIR) {
+				offset = sizeof(struct smartfs_chain_header_s);
+				/* Test if this entry is valid and active */
+				while (offset < readwrite.count) {
+					entry = (struct smartfs_entry_header_s *)&fs->fs_rwbuffer[offset];
+					if (!(ENTRY_VALID(entry))) {
+						/* This entry isn't valid, skip it */
+						offset += entrysize;
+						continue;
+					}
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+					firstsector = smartfs_rdle16(&entry->firstsector);
+					if ((smartfs_rdle16(&entry->flags) & SMARTFS_DIRENT_TYPE) == SMARTFS_DIRENT_TYPE_FILE)
+#else
+					firstsector = entry->firstsector;
+					if ((entry->flags & SMARTFS_DIRENT_TYPE) == SMARTFS_DIRENT_TYPE_FILE)
+#endif
+					{
+						entrytype = SMARTFS_SECTOR_TYPE_FILE;
+					} else {
+						entrytype = SMARTFS_SECTOR_TYPE_DIR;
+					}
+
+#ifdef CONFIG_SMARTFS_ALIGNED_ACCESS
+					timestamp = smartfs_rdle32(&entry->utc);
+#else
+					timestamp = entry->utc;
+#endif
+					
+					/* Update timestamp as Lastest*/
+#ifdef CONFIG_SMARTFS_ENTRY_TIMESTAMP
+					if (fs->entry_seq <= timestamp) {
+						fs->entry_seq = timestamp + 1;
+					}
+#endif	
+					/** Check validation of Logical sector of first sector to block driver.
+					  * Use IOCTL instead of IS_SECTOR_REMAIN to find entries point to same sector.
+					  */
+					ret = FS_IOCTL(fs, BIOC_FIBMAP, (unsigned long)firstsector);
+					if (ret < 0) {
+						fdbg("Error in getting bitmap for sector : %d, ret : %d\n", firstsector, ret);
+						goto errout;
+					}
+
+					/* It wasn't written, so clean current entry */
+					if (ret >= fs->fs_llformat.nsectors) {
+						fdbg("Invalid entry, firstsector is not exist sector : %d firstsector : %d\n", logsector, firstsector);
+						ret = smartfs_invalidateentry(fs, logsector, offset);
+						if (ret < 0) {
+							fdbg("Unable to mark entry inactive at sector %d, ret : %d\n", logsector, ret);
+							goto errout;
+						}
+						info->cleanedentries++;
+
+					} else {
+						/* Make New node of Entry's first sector and put it to queue */
+						nodeitem = (struct sector_entry_queue_s *)kmm_malloc(sizeof(struct sector_entry_queue_s));
+						if (!nodeitem) {
+							fdbg("failed to alloc node.\n");
+							ret = -ENOMEM;
+							goto errout;
+						}
+						nodeitem->logsector = firstsector;
+						nodeitem->type = entrytype;
+						nodeitem->parentsector = logsector;
+						nodeitem->parentoffset = offset;
+						nodeitem->time = timestamp;
+						sq_addlast((FAR sq_entry_t *)nodeitem, &entry_queue);
+						fvdbg("new node added for currentsector : %d firsector : %d offset : %d\n", logsector, firstsector, offset);
+					}
+					offset += entrysize;
+
+				}
+			} 
+
+			if (nextsector < fs->fs_llformat.nsectors) {
+				/* Check next sector is valid or Not */
+				ret = FS_IOCTL(fs, BIOC_FIBMAP, (unsigned long)nextsector);
+				if (ret < 0) {
+					fdbg("Error in getting bitmap for sector : %d, ret : %d\n", nextsector, ret);
+					goto errout;
+				}
+				fvdbg("Nextsector : %d ret : 0x%x\n", nextsector, ret);
+
+				/* Previous Header was updated but Next sector wasn't written, clean chain */
+				if (ret >= fs->fs_llformat.nsectors) {
+					fvdbg("next sector [%d] / type : [%d] is not exist, reset sector [%d] header is_remain : %d\n", nextsector, type, \
+						logsector, IS_SECTOR_REMAIN(map, nextsector));
+					header->nextsector[0] = CONFIG_SMARTFS_ERASEDSTATE;
+					header->nextsector[1] = CONFIG_SMARTFS_ERASEDSTATE;
+					smartfs_setbuffer(&readwrite, logsector, offsetof(struct smartfs_chain_header_s, nextsector), sizeof(uint16_t), header->nextsector);
+					nextsector = SMARTFS_ERASEDSTATE_16BIT;
+					ret = FS_IOCTL(fs, BIOC_WRITESECT, (unsigned long)&readwrite);
+					if (ret < 0) {
+						fdbg("Error unchaining sector %d, ret : %d\n", readwrite.logsector, ret);
+						goto errout;
+					}
+					
+					info->cleanedentries++;
+					break;
+				}
+			}
+			logsector = nextsector;
+		}
+		
+		node = (struct sector_entry_queue_s *)sq_next(node);
+
+	}
+	ret = OK;
+errout:
+	while (!sq_empty(&entry_queue)) {
+		node = (struct sector_entry_queue_s *)sq_remfirst(&entry_queue);
+		if (node) {
+			fvdbg("free node's sector : %d\n", node->logsector);
+			kmm_free(node);
+		}
+	}
+	return ret;
+}
+
+/****************************************************************************
+ * Name: smartfs_sector_recovery
+ *
+ * Description: Recover Isolated sector that is not able to access in smartfs.
+ *              Because of power off, Isolated sector can be exist.
+ *              This works stand alone, but it works properly with journaling
+ *
+ ****************************************************************************/
+
+int smartfs_sector_recovery(struct smartfs_mountpt_s *fs)
+{
+	int ret;
+	long sector;
+	struct sector_recover_info_s info = {0,};
+	size_t size = (size_t)(fs->fs_llformat.nsectors >> 3) + 1;
+	
+	/* Alloc Logical Map */
+	char *map = (char *)kmm_malloc(sizeof(uint8_t *) * size);
+	if (map == NULL) {
+		return -ENOMEM;
+	}
+	fvdbg("sector recover start\n");
+	memset(map, 0, size);
+
+	/* If any of logical sector is mapped to physical block it means active block, Mark it */
+	for (sector = SMARTFS_ROOT_DIR_SECTOR; sector < fs->fs_llformat.nsectors; sector++) {
+		ret = FS_IOCTL(fs, BIOC_FIBMAP, (unsigned long)sector);
+		if (ret < 0) {
+			fdbg("Error in getting bitmap for sector: %d, ret : %d\n", sector, ret);
+			goto error_with_map;
+		}
+
+		if (ret < fs->fs_llformat.nsectors) {
+			SET_TO_REMAIN(map, sector);
+			fvdbg("sector : %d ret : 0x%x\n", sector, ret);
+			info.totalsector++;
+		} else {
+			/* TODO Root sector(/mnt) is gone.. what should we do alloc again?? */
+			if (sector == SMARTFS_ROOT_DIR_SECTOR) {
+				fdbg("CRITICAL BUG!! Root sector is gone!!\n");
+				ret = -EIO;
+				goto error_with_map;
+			}
+		}
+	}
+
+	/* TODO Find all active Logical sectors from root sector and unmark for exist sector */
+	ret = smartfs_scan_entry(fs, map, &info);
+	if (ret != OK) {
+		fdbg("Unable to scan entries, smartfs_scan_entry failed, ret : %d\n", ret);
+		goto error_with_map;
+	}
+	for (sector = SMARTFS_ROOT_DIR_SECTOR; sector < fs->fs_llformat.nsectors; sector++) {
+		if (IS_SECTOR_REMAIN(map, sector)) {
+			fdbg("Recover sector : %d\n", sector);
+			info.isolatedsector++;
+			ret = FS_IOCTL(fs, BIOC_FREESECT, sector);
+			if (ret < 0) {
+				fdbg("Error freeing sector %d, ret : %d\n", sector, ret);
+				goto error_with_map;
+			}
+		}
+
+	}
+	fdbg("###############################\n");
+	fdbg("#      FS Recovery Report     #\n");
+	fdbg("###############################\n");
+	fdbg("Total of active sectors : %d\n", info.totalsector);
+	fdbg("Recovered Isolated Sectors : %d\n", info.isolatedsector);
+	fdbg("Cleaned Entries : %d\n\n", info.cleanedentries);
+
+error_with_map:
+	if (map) {
+		kmm_free(map);
+	}
+	return ret;
+}

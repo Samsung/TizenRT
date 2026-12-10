@@ -1262,45 +1262,61 @@ static int smartfs_bind(FAR struct inode *blkdriver, const void *data, void **ha
 		return -ENODEV;
 	}
 
-	if (blkdriver->u.i_bops->open &&
-	    blkdriver->u.i_bops->open(blkdriver) != OK) {
+	if (blkdriver->u.i_bops->open && blkdriver->u.i_bops->open(blkdriver) != OK) {
 		return -ENODEV;
 	}
 
 	/* Create an instance of the mountpt state structure */
 
-	fs = (FAR struct smartfs_mountpt_s *)
-	  fs_heap_zalloc(sizeof(struct smartfs_mountpt_s));
+	fs = (struct smartfs_mountpt_s *)kmm_zalloc(sizeof(struct smartfs_mountpt_s));
 	if (!fs) {
 		return -ENOMEM;
 	}
 
-	ret = nxmutex_lock(&g_lock);
-	if (ret < 0) {
-		fs_heap_free(fs);
-		return ret;
+	/* If the global semaphore hasn't been initialized, then
+	 * initialize it now. */
+
+	fs->fs_sem = &g_sem;
+	if (!g_seminitialized) {
+		sem_init(&g_sem, 0, 0);	/* Initialize the semaphore that controls access */
+		g_seminitialized = TRUE;
+	} else {
+		/* Take the semaphore for the mount */
+
+		smartfs_semtake(fs);
 	}
 
 	/* Initialize the allocated mountpt state structure.  The filesystem is
-	 * responsible for one reference ont the blkdriver inode and does not
+	 * responsible for one reference on the blkdriver inode and does not
 	 * have to addref() here (but does have to release in ubind().
 	 */
 
-	fs->fs_blkdriver = blkdriver;  /* Save the block driver reference */
+	fs->fs_blkdriver = blkdriver;	/* Save the block driver reference */
 	fs->fs_head = NULL;
 
 	/* Now perform the mount.  */
 
 	ret = smartfs_mount(fs, true);
 	if (ret != 0) {
-		nxmutex_unlock(&g_lock);
-		fs_heap_free(fs);
-		return ret;
+		goto error_with_semaphore;
 	}
 
-	*handle = fs;
-	nxmutex_unlock(&g_lock);
-	return OK;
+	*handle = (void *)fs;
+
+#ifndef NXFUSE_HOST_BUILD
+	ret = smartfs_sector_recovery(fs);
+	if (ret != 0) {
+		goto error_with_semaphore;
+	}
+#endif
+
+	smartfs_semgive(fs);
+	return ret;
+
+error_with_semaphore:
+	smartfs_semgive(fs);
+	kmm_free(fs);
+	return ret;
 }
 
 /****************************************************************************
@@ -1723,88 +1739,81 @@ errout_with_semaphore:
  ****************************************************************************/
 
 static void smartfs_stat_common(FAR struct smartfs_mountpt_s *fs,
-                                FAR struct smartfs_entry_s *entry,
-                                FAR struct stat *buf)
+								FAR struct smartfs_entry_s *entry,
+								FAR struct stat *buf)
 {
 	/* Initialize the stat structure */
-
 	memset(buf, 0, sizeof(struct stat));
 	if (entry->firstsector == fs->fs_rootsector) {
 		/* It's directory name of the mount point */
-
 		buf->st_mode = S_IFDIR | S_IROTH | S_IRGRP | S_IRUSR | S_IWOTH |
-		               S_IWGRP | S_IWUSR;
+					   S_IWGRP | S_IWUSR;
 	} else {
-		/* Mask out the file type */
-
-		buf->st_mode = entry->flags & ~S_IFMT;
-
-		/* Add the file type based on the SmartFS entry flags */
-
+		buf->st_mode = entry->flags & 0xFFF;
 		if ((entry->flags & SMARTFS_DIRENT_TYPE) == SMARTFS_DIRENT_TYPE_DIR) {
 			buf->st_mode |= S_IFDIR;
 		} else {
 			buf->st_mode |= S_IFREG;
 		}
-
-		buf->st_size    = entry->datlen;
-		buf->st_blksize = fs->fs_llformat.availbytes;
-		buf->st_blocks  = (buf->st_size + buf->st_blksize - 1) /
-		                  buf->st_blksize;
 	}
+	buf->st_size = entry->datalen;
+	buf->st_blksize = SMARTFS_AVAIL_DATABYTES(fs);
+	buf->st_blocks = (buf->st_size + buf->st_blksize - 1) / buf->st_blksize;
+	buf->st_atime = 0;
+	buf->st_ctime = 0;
 }
 
 /****************************************************************************
  * Name: smartfs_stat
  *
- * Description:
- *   Return information about a file or directory
+ * Description: Return information about a file or directory
  *
  ****************************************************************************/
 
-static int smartfs_stat(FAR struct inode *mountpt, FAR const char *relpath,
-                        FAR struct stat *buf)
+static int smartfs_stat(struct inode *mountpt, const char *relpath, struct stat *buf)
 {
-	FAR struct smartfs_mountpt_s *fs;
+	struct smartfs_mountpt_s *fs;
 	struct smartfs_entry_s entry;
-	FAR const char *filename;
-	uint16_t parentdirsector;
 	int ret;
 
 	/* Sanity checks */
 
 	DEBUGASSERT(mountpt && mountpt->i_private);
+	DEBUGASSERT(buf != NULL);
 
 	/* Get the mountpoint private data from the inode structure */
 
 	fs = mountpt->i_private;
 
-	ret = nxmutex_lock(&g_lock);
-	if (ret < 0) {
-		return ret;
-	}
+	smartfs_semtake(fs);
 
 	/* Find the directory entry corresponding to relpath */
 
 	entry.name = NULL;
-	ret = smartfs_finddirentry(fs, &entry, relpath, &parentdirsector,
-	                           &filename);
+	ret = smartfs_finddirentry(fs, &entry, relpath);
 	if (ret < 0) {
-		goto errout_with_lock;
+		goto errout_with_semaphore;
 	}
 
-	/* Return information about the directory entry in the stat structure */
+	/* We need to know the data length of the file too */
+	ret = smartfs_get_datalen(fs, entry.firstsector, &entry.datalen);
+	if (ret < 0) {
+		fdbg("ERROR, Could not get the length of the file, ret : %d\n", ret);
+		goto errout_with_semaphore;
+	}
 
+	/* Initialize the stat structure */
 	smartfs_stat_common(fs, &entry, buf);
+
 	ret = OK;
 
-errout_with_lock:
+errout_with_semaphore:
 	if (entry.name != NULL) {
-		fs_heap_free(entry.name);
+		kmm_free(entry.name);
 		entry.name = NULL;
 	}
 
-	nxmutex_unlock(&g_lock);
+	smartfs_semgive(fs);
 	return ret;
 }
 
