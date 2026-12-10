@@ -808,6 +808,19 @@ static int adam110_load_firmware(FAR struct adam110_dev_s *priv)
 	    auddbg("[E] Model send fail!\n");
 		goto errout;
 	}
+
+	/* Skip threshold setup on the first model load, before kd_num is set. */
+	if (priv->kd_num == AI_MODEL_BIXBY || priv->kd_num == AI_MODEL_HIBIXBY) {
+		const uint16_t default_sensitivity = g_adam110_sensitivity_map[priv->kd_num - AI_MODEL_HIBIXBY][AI_MODEL_THD_MID][1];
+
+		ret = ADAM110_AI_SET_THD(priv, priv->kd_num, (default_sensitivity >> 8) & 0xff, default_sensitivity & 0xff, &rxpkt);
+		if (ret != OK) {
+			auddbg("[E] Set default KD threshold failed. ret : %d\n", ret);
+			goto errout;
+		}
+		priv->sensitivity_preset = AI_MODEL_THD_MID;
+	}
+
 	/* Enable the custom model interrupt. */
 	ret = ADAM110_AI_SET_INTR(priv, AI_MODEL_CUSTOM1, true, &rxpkt);
 	if (ret != OK) {
@@ -1227,19 +1240,33 @@ static int adam110_getcaps(FAR struct audio_lowerhalf_s *dev, int type, FAR stru
 			break;
 
 		case AUDIO_PU_KD_SENSITIVITY: {
+			const uint16_t (*map)[2];
+			uint16_t sensitivity;
 			t_proto_pkt rxpkt;
 			adam110_takesem(&priv->devsem);
+			if (priv->kd_num != AI_MODEL_HIBIXBY && priv->kd_num != AI_MODEL_BIXBY) {
+				adam110_givesem(&priv->devsem);
+				return -ENOSYS;
+			}
+			map = g_adam110_sensitivity_map[priv->kd_num - AI_MODEL_HIBIXBY];
+
 			ret = ADAM110_AI_GET_THD(priv, priv->kd_num, &rxpkt);
-			if (ret == OK) {
-				caps->ac_controls.w = (uint16_t)((rxpkt.parm2 << 8) | rxpkt.parm3);
-			}
-			else {
-				caps->ac_controls.w = priv->sensitivity;
-				auddbg("[E] GET_THD failed ret:%d\n", ret);
-			}
 			adam110_givesem(&priv->devsem);
+			if (ret != OK) {
+				auddbg("[E] GET_THD failed ret:%d\n", ret);
+				return -EIO;
+			}
+
+			sensitivity = (uint16_t)((rxpkt.parm2 << 8) | rxpkt.parm3);
+			for (size_t i = 0; i < 3; i++) {
+				if (sensitivity == map[i][1]) {
+					caps->ac_controls.w = map[i][0];
+					audvdbg("[I] Return : %d\n", caps->ac_len);
+					return caps->ac_len;
+				}
+			}
+			return -EACCES;
 		}
-			break;
 		default:
 
 			/* Other types of processing uint we don't support */
@@ -1356,23 +1383,36 @@ static int adam110_configure(FAR struct audio_lowerhalf_s *dev, FAR const struct
 #endif
 			break;
 		case AUDIO_PU_KD_SENSITIVITY: {
-			uint16_t sensitivity = caps->ac_controls.w;
+			const uint32_t requested_sensitivity = caps->ac_controls.w;
+			const uint16_t (*map)[2];
+			ai_model_thd_t preset;
+			uint16_t sensitivity;
 			t_proto_pkt rxpkt;
 
-			/* To Do
-			 * Discussion is required regarding the scenarios
-			 * NDP120 (Range : 0~0xFFFF)
-			 * ADAM110 (Low/Mid/High)
-			 */
 			adam110_takesem(&priv->devsem);
+			if (priv->kd_num != AI_MODEL_HIBIXBY && priv->kd_num != AI_MODEL_BIXBY) {
+				adam110_givesem(&priv->devsem);
+				return -ENOSYS;
+			}
+			map = g_adam110_sensitivity_map[priv->kd_num - AI_MODEL_HIBIXBY];
 
-			/* 1:Hi bixby, 2:Bixby, 3:Alexa, 4:WWD_CUSTOM_MODEL1 */
-			if (priv->kd_num >= WWD_CUSTOM_MODEL1) {
-				sensitivity = (uint16_t)(((uint32_t)sensitivity * 32768) / 1000);				
-			}			
-			ADAM110_AI_SET_THD(priv, priv->kd_num + 1, (sensitivity >> 8) & 0xff, sensitivity & 0xff, &rxpkt);
-
-			priv->sensitivity = sensitivity;
+			for (preset = AI_MODEL_THD_LOW; preset < AI_MODEL_THD_MAX; preset++) {
+				if (requested_sensitivity == map[preset][0]) {
+					break;
+				}
+			}
+			if (preset == AI_MODEL_THD_MAX) {
+				adam110_givesem(&priv->devsem);
+				return -EACCES;
+			}
+			sensitivity = map[preset][1];
+			ret = ADAM110_AI_SET_THD(priv, priv->kd_num, (sensitivity >> 8) & 0xff, sensitivity & 0xff, &rxpkt);
+			if (ret != OK) {
+				auddbg("[E] SET_THD failed ret:%d\n", ret);
+				adam110_givesem(&priv->devsem);
+				return -EIO;
+			}
+			priv->sensitivity_preset = preset;
 			adam110_givesem(&priv->devsem);
 		}
 		break;
@@ -1772,18 +1812,14 @@ static int adam110_ioctl(FAR struct audio_lowerhalf_s *dev, int cmd, unsigned lo
 	}
 	break;
 	case AUDIOIOC_CHANGEKD: {
-		uint8_t kd_num = (uint8_t)(arg & WWD_MODEL_MAX);
+		uint8_t kd_num;
+		uint16_t sensitivity;
 
-		/* Valid WWD model range: 0 ~ WWD_MODEL_MAX - 1 */
-		if (kd_num >= WWD_MODEL_MAX) {
+		if (arg != AUDIO_NN_MODEL_HI_BIXBY && arg != AUDIO_NN_MODEL_BIXBY) {
 			return -EINVAL;
 		}
 
-		/*
-		* AUDIO_NN_MODEL_HI_BIXBY : 0 -> AI_MODEL_HIBIXBY : 1
-		* AUDIO_NN_MODEL_BIXBY    : 1 -> AI_MODEL_BIXBY   : 2
-		*/
-		kd_num += 1;
+		kd_num = arg == AUDIO_NN_MODEL_HI_BIXBY ? AI_MODEL_HIBIXBY : AI_MODEL_BIXBY;
 		audvdbg("kd_num : %d priv->kd_num : %d\n", kd_num, priv->kd_num);
 		
 		adam110_takesem(&priv->devsem);
@@ -1812,6 +1848,14 @@ static int adam110_ioctl(FAR struct audio_lowerhalf_s *dev, int cmd, unsigned lo
 
 		if (ret != OK) {
 			auddbg("Firmware load failed. ret : %d\n", ret);
+			goto out_unlock;
+		}
+
+		/* Carry the current preset over to the requested model. */
+		sensitivity = g_adam110_sensitivity_map[kd_num - AI_MODEL_HIBIXBY][priv->sensitivity_preset][1];
+		ret = ADAM110_AI_SET_THD(priv, kd_num, (sensitivity >> 8) & 0xff, sensitivity & 0xff, &rxpkt);
+		if (ret != OK) {
+			auddbg("[E] Set KD model threshold failed. ret : %d\n", ret);
 			goto out_unlock;
 		}
 
@@ -2009,7 +2053,6 @@ FAR struct audio_lowerhalf_s *adam110_lowerhalf_initialize(FAR struct spi_dev_s 
 	priv->dev.ops = &g_audioops;
 	priv->spi = spi;
 	priv->mic_gain = ADAM110_MIC_GAIN_DEFAULT;
-	priv->sensitivity = ADAM110_DEFAULT_SENSITIVITY;
 	priv->sample_size = ADAM110_DEFAULT_SAMPLE_SIZE;
 
 	sq_init(&priv->pendq);
@@ -2022,6 +2065,7 @@ FAR struct audio_lowerhalf_s *adam110_lowerhalf_initialize(FAR struct spi_dev_s 
 	priv->kd_enabled = false;
 	priv->running = false;
 	priv->kd_num = -1;
+	priv->sensitivity_preset = AI_MODEL_THD_MID;
 	priv->dev.process_mq = NULL;
 	priv->keyword_buffer = (uint8_t *)kmm_malloc(ADAM110_KEYWORD_DATA_SIZE);
 	if (priv->keyword_buffer == NULL) {
