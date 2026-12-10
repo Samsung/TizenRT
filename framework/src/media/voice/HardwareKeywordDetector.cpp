@@ -203,7 +203,7 @@ bool HardwareKeywordDetector::getKeywordData(uint8_t *buffer)
 
 bool HardwareKeywordDetector::setKDSensitivity(uint16_t sensitivity)
 {
-	if (sensitivity > 1000) {
+	if (sensitivity >= AUDIO_KD_SENSITIVITY_MAX) {
 		meddbg("Invalid Sensitivity : %d\n", sensitivity);
 		return false;
 	}

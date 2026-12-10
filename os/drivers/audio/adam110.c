@@ -1238,6 +1238,9 @@ static int adam110_getcaps(FAR struct audio_lowerhalf_s *dev, int type, FAR stru
 				auddbg("[E] GET_THD failed ret:%d\n", ret);
 			}
 			adam110_givesem(&priv->devsem);
+			if (caps->ac_controls.w > ADAM110_SENSITIVITY_MAX) {
+				return ret == OK ? -EIO : ret;
+			}
 		}
 			break;
 		default:
@@ -1356,23 +1359,22 @@ static int adam110_configure(FAR struct audio_lowerhalf_s *dev, FAR const struct
 #endif
 			break;
 		case AUDIO_PU_KD_SENSITIVITY: {
-			uint16_t sensitivity = caps->ac_controls.w;
+			uint32_t sensitivity = caps->ac_controls.w;
 			t_proto_pkt rxpkt;
 
-			/* To Do
-			 * Discussion is required regarding the scenarios
-			 * NDP120 (Range : 0~0xFFFF)
-			 * ADAM110 (Low/Mid/High)
-			 */
+			if (sensitivity >= AUDIO_KD_SENSITIVITY_MAX) {
+				return -EINVAL;
+			}
+
 			adam110_takesem(&priv->devsem);
-
-			/* 1:Hi bixby, 2:Bixby, 3:Alexa, 4:WWD_CUSTOM_MODEL1 */
-			if (priv->kd_num >= WWD_CUSTOM_MODEL1) {
-				sensitivity = (uint16_t)(((uint32_t)sensitivity * 32768) / 1000);				
-			}			
-			ADAM110_AI_SET_THD(priv, priv->kd_num + 1, (sensitivity >> 8) & 0xff, sensitivity & 0xff, &rxpkt);
-
-			priv->sensitivity = sensitivity;
+			if (priv->kd_num < AI_MODEL_HIBIXBY || priv->kd_num >= AI_MODEL_MAX) {
+				ret = -EACCES;
+			} else {
+				ret = ADAM110_AI_SET_THD(priv, priv->kd_num, sensitivity >> 8, sensitivity & 0xff, &rxpkt);
+				if (ret == OK) {
+					priv->sensitivity = (uint16_t)sensitivity;
+				}
+			}
 			adam110_givesem(&priv->devsem);
 		}
 		break;
