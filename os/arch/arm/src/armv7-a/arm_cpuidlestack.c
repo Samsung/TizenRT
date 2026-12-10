@@ -143,6 +143,15 @@ int up_cpu_idlestack(int cpu, struct tcb_s *tcb, size_t stack_size)
 	tcb->adj_stack_size  = SMP_STACK_SIZE;
 	tcb->stack_alloc_ptr = (void *)stack_alloc;
 	tcb->stack_base_ptr  = tcb->stack_alloc_ptr;
+
+#ifdef CONFIG_STACK_COLORATION
+	/* Color the IDLE stack so that later stack usage/overflow checks work.
+	 * The stack is not yet in use:  the CPU is still held until
+	 * up_cpu_start() is called.
+	 */
+
+	arm_stack_color(tcb->stack_alloc_ptr, tcb->adj_stack_size);
+#endif
 #endif
 
 	return OK;

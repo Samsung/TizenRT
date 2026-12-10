@@ -43,6 +43,7 @@
 
 #include <tinyara/config.h>
 
+#include <assert.h>
 #include <debug.h>
 #include <tinyara/arch.h>
 #include <tinyara/irq.h>
@@ -169,9 +170,14 @@ void irq_dispatch(int irq, FAR void *context)
 	}
 #endif
 
-#if defined(CONFIG_STACKCHECK_MARGIN) && (CONFIG_STACKCHECK_MARGIN > 0) && \
-    defined(CONFIG_ARCH_INTERRUPTSTACK) && (CONFIG_ARCH_INTERRUPTSTACK > 0)
-	DEBUGASSERT(up_check_intstack(this_cpu(),
-	                              CONFIG_STACKCHECK_MARGIN) == 0);
+#if defined(CONFIG_STACK_COLORATION) && defined(CONFIG_STACKCHECK_MARGIN) && \
+    (CONFIG_STACKCHECK_MARGIN > 0) && defined(CONFIG_ARCH_INTERRUPTSTACK) && \
+    (CONFIG_ARCH_INTERRUPTSTACK > 3)
+	if (up_check_intstack(this_cpu(), CONFIG_STACKCHECK_MARGIN) >=
+	    (size_t)CONFIG_STACKCHECK_MARGIN) {
+		lldbg_noarg("\n###############    STACK OVERFLOW in the IRQ stack on CPU %d ###########\n",
+		            this_cpu());
+		PANIC();
+	}
 #endif
 }
