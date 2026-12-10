@@ -27,7 +27,7 @@ assertion_details = "Assertion details\n"
 stack_details = "Asserted task's stack details\n"
 register_dump = "Asserted task's register dump\n"
 BIN_ADDR_FXN = "Loading location information\n"
-tcb_info = "Asserted task's TCB info"
+task_tcb_info = "Task TCB info"
 
 partition_string = "==========================================================="
 
@@ -68,13 +68,14 @@ def print_crash_type(parser, string):
         print('   Crash log\n\t-', string)
 
 def is_app_text_address(parser, address):
-	idx = 0
-	# Check the application text address range
-	for idx in range(parser.g_app_idx):
-		if (address >= hex(parser.g_stext_app[idx]) and address < hex(parser.g_etext_app[idx])):
-			return (idx + 1)
-	if (idx == parser.g_app_idx):
+	try:
+		address = int(address, 16)
+	except ValueError:
 		return False
+	for idx in range(parser.g_app_idx):
+		if parser.g_stext_app[idx] <= address < parser.g_etext_app[idx]:
+			return idx + 1
+	return False
 
 
 # Function to check if address lies in the kernel text address range
