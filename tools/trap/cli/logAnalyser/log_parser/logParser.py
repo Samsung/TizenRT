@@ -33,6 +33,7 @@ import logAnalyser.log_parser.assertInfo as assertInfo
 import logAnalyser.log_parser.crashPoint as crashPoint
 import logAnalyser.log_parser.tcbInfo as tcbInfo
 import logAnalyser.log_parser.semaphoreInfo as semaphoreInfo
+import logAnalyser.log_parser.taskStacks as taskStacks
 
 
 stack_details = logUtils.stack_details
@@ -110,9 +111,9 @@ class logParser:
 				if current_line == stack_details and 'up_stackdump' in line:
 					word = line.split(':')
 					t = word[2].split()
-					stack_addr = int(word[1], 16)
-					for sub_word in t:
-						stack_addr = stack_addr + 4
+					stack_base = int(word[1], 16)
+					for index, sub_word in enumerate(t):
+						stack_addr = stack_base + index * 4
 						# Check for valid address, else move to the next sub_word
 						if (sub_word == 'xxxxxxxx'):
 							continue
@@ -152,9 +153,13 @@ class logParser:
 					word = line.split(':')
 					t = word[2].split()
 					s = word[1].split()
-					stack_addr = int(s[-1], 16)
-					for sub_word in t:
-						stack_addr = stack_addr + 4
+					stack_base = int(s[-1], 16)
+					for index, sub_word in enumerate(t):
+						stack_addr = stack_base + index * 4
+						# These positions are printed as addresses by the ARM assert code,
+						# not dereferenced stack contents.
+						if index in (3, 5, 6, 7):
+							continue
 						# Check for valid address, else move to the next sub_word
 						if (sub_word == 'xxxxxxxx'):
 							continue
@@ -271,6 +276,9 @@ class logParser:
 		assertInfo.parse_assert_info(self)
 
 		# It displays the debug symbols corresponding to all the addresses in the kernel and application text address range
+		fault_pid = taskStacks.asserted_pid(self.log_file)
+		if fault_pid is not None:
+			print('Asserted task PID: {}'.format(fault_pid))
 		self.parse_call_stack()
 
 		# Parse heap region information
@@ -289,5 +297,8 @@ class logParser:
 
 		# print current running task List
 		self.print_task_list()
+
+		# Show saved task stacks after the rest of the crash report.
+		taskStacks.print_task_stacks(self, fault_pid)
 
 	

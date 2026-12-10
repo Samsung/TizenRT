@@ -63,56 +63,33 @@ def setup_symbol_table(map_file, is_app):
 
 # Function to search the search_addr present in the Address to Symbol mapping table and print its corresponding symbol and related information
 def print_symbol(stack_addr, search_addr, is_app_symbol, bin_path, app_name):
-	addr = 0x00000000
-	next_addr = 0x00000000
-	l = 0
-	if (is_app_symbol):
-		h = len(asymbol_lookup_table[is_app_symbol]) - 1
-	else:
-		h = len(ksymbol_lookup_table) - 1
-	mid = (l + h) // 2
-
-	while (l <= h):
-		if (is_app_symbol):
-			addr = asymbol_lookup_table[is_app_symbol][mid - 1][0]
-			next_addr = asymbol_lookup_table[is_app_symbol][mid][0]
+	table = asymbol_lookup_table[is_app_symbol] if is_app_symbol else ksymbol_lookup_table
+	low, high = 0, len(table)
+	# Find the last symbol whose address is not greater than search_addr.
+	while low < high:
+		mid = (low + high) // 2
+		if table[mid][0] <= search_addr:
+			low = mid + 1
 		else:
-			addr = ksymbol_lookup_table[mid - 1][0]
-			next_addr = ksymbol_lookup_table[mid][0]
+			high = mid
 
-		if (search_addr >= addr and search_addr <= next_addr):
-			if (stack_addr == 0x00000000):
-				if (is_app_symbol):
-									loc = asymbol_lookup_table[is_app_symbol][mid - 1][1]
-									filen = loc.split('	')
-									print("\t  {:8}\t\t\t\t{}".format(hex(search_addr), filen[-1]))
-				else:
-									loc = ksymbol_lookup_table[mid - 1][1]
-									filen = loc.split('	')
-									print("\t  {:8}\t\t\t\t{}".format(hex(search_addr), filen[-1]))
-				break
-			else:
-				if (is_app_symbol):
-					sname = (asymbol_lookup_table[is_app_symbol][mid - 1][1])
-					fname = subprocess.getoutput("arm-none-eabi-addr2line -e " + bin_path + app_name[is_app_symbol - 1] + "_dbg " + hex(search_addr))
-					if not ('??:' in fname):
-						print("{:8}\t {:8}\t {} binary    {: <45}  {}".format(hex(stack_addr), hex(search_addr), app_name[is_app_symbol - 1],  (sname[:20] + "..." + sname[-20:]) if len(sname) > 40 else sname, "File not found" if "*?" in fname else fname))
-				else:
-					sname = (ksymbol_lookup_table[mid - 1][1])
-					fname = subprocess.getoutput("arm-none-eabi-addr2line -e " + bin_path + "tinyara.axf " + hex(search_addr))
-					print("{:8}\t {:8}\t kernel binary    {: <45}  {}".format(hex(stack_addr), hex(search_addr), (sname[:20] + "..." + sname[-20:]) if len(sname) > 40 else sname , "File not found" if ":?" in fname else fname))
-				break
-
-		if (search_addr < addr):
-			h = mid - 1
-		else:
-			l = mid + 1
-
-		mid = (l + h) // 2
-
-	if (l > h):
+	index = low - 1
+	# The map does not give the last symbol's end, so only match its start.
+	if index < 0 or (index == len(table) - 1 and search_addr != table[index][0]):
 		if debug:
 			print('Symbol not found for address: {0} in map file'.format(hex(search_addr)))
+		return
+
+	sname = table[index][1]
+	if stack_addr == 0x00000000:
+		print("\t  {:8}\t\t\t\t{}".format(hex(search_addr), sname.split('\t')[-1]))
+	elif is_app_symbol:
+		fname = subprocess.getoutput("arm-none-eabi-addr2line -e " + bin_path + app_name[is_app_symbol - 1] + "_dbg " + hex(search_addr))
+		if not ('??:' in fname):
+			print("{:8}\t {:8}\t {} binary    {: <45}  {}".format(hex(stack_addr), hex(search_addr), app_name[is_app_symbol - 1], (sname[:20] + "..." + sname[-20:]) if len(sname) > 40 else sname, "File not found" if "*?" in fname else fname))
+	else:
+		fname = subprocess.getoutput("arm-none-eabi-addr2line -e " + bin_path + "tinyara.axf " + hex(search_addr))
+		print("{:8}\t {:8}\t kernel binary    {: <45}  {}".format(hex(stack_addr), hex(search_addr), (sname[:20] + "..." + sname[-20:]) if len(sname) > 40 else sname, "File not found" if ":?" in fname else fname))
 
 # Function to Parse the input log file (which contains heap corruption data) and to print owner of corrupted node
 def print_heap_corruption_data(log_file, bin_path, app_name):
