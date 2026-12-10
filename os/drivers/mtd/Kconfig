@@ -1045,6 +1045,31 @@ config SMART_CRC_16
 
 endchoice # CRC level selection
 
+config MTD_SMART_JOURNALING
+	bool "Enable filesystem journaling for smartfs"
+	default n
+	select MTD_SMART_ENABLE_CRC
+	---help---
+		Enables logging of write operations on filesystem, so that in
+		case of power failure the filesystem can be brought to a
+		stable state with minimal data loss.  Enabling journaling
+		will increase the delay in filesystem operations, because it
+		writes journal data before it commits the sector.
+
+		This is the switch for the journal stack of the TizenRT
+		enhanced SMART driver (smart_journal_init() /
+		smart_journal_scan() / smart_journal_recovery() and the
+		checkin/checkout of every journaled write in
+		os/drivers/mtd/smart.c); the whole stack, including the
+		replay performed while the device is configured, is compiled
+		out when it is disabled.  It uses CRC-16, so select
+		SMART_CRC_16 in the CRC level selection (the option selects
+		CRC error detection for you).  SMARTFS's mount-time
+		CONFIG_SMARTFS_ENTRY_TIMESTAMP complements it: the driver
+		replays the journaled transactions, the file system then
+		resolves the orphaned sectors and the duplicate directory
+		entries by entry timestamp.
+
 config MTD_SMART_FSCK
 	bool "Enable SMART file system check"
 	default n
@@ -1388,6 +1413,29 @@ config W25_DEBUG
 	default n
 
 endif # MTD_W25
+
+config MTD_JEDEC
+	bool "MTD driver for SPI-based JEDEC FLASH"
+	default n
+	select SPI
+	---help---
+		Build support for generic MTD for jedec flash driver
+
+if MTD_JEDEC
+
+config JEDEC_SPIMODE
+	int "SPI Mode"
+	default 0
+
+config JEDEC_SPI_FREQUENCY
+	int "SPI Frequency"
+	default 20000000
+
+config JEDEC_SLOWREAD
+	bool "JEDEC Slow Read"
+	default n
+
+endif # MTD_JEDEC
 
 config MTD_GD25
 	bool "SPI-based GD25 FLASH"
