@@ -5000,7 +5000,6 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 		}
 		goto ok_out;
 
-	#ifdef BIOC_FIBMAP
 	case BIOC_FIBMAP:
 		sector = (uint16_t)arg;
 		if (sector >= dev->totalsectors) {
@@ -5018,7 +5017,6 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 		ret = (int)smart_cache_lookup(dev, sector);
 #endif
 		goto ok_out;
-#endif
 
 #if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_SMARTFS)
 	case BIOC_GETPROCFSD:
