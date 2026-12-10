@@ -666,6 +666,7 @@ static void tc_pthread_pthread_create_exit_join(void)
 	TC_SUCCESS_RESULT();
 }
 
+#ifdef CONFIG_PTHREAD_TRYJOIN
 /**
 * @fn                   :tc_pthread_pthread_tryjoin_np
 * @brief                :test the pthread_tryjoin_np function
@@ -714,6 +715,7 @@ static void tc_pthread_pthread_tryjoin_np(void)
 
 	TC_SUCCESS_RESULT();
 }
+#endif
 
 /**
 * @fn                   :tc_pthread_pthread_kill
@@ -1654,7 +1656,9 @@ int pthread_main(void)
 {
 	tc_pthread_pthread_barrier_init_destroy_wait();
 	tc_pthread_pthread_create_exit_join();
+#ifdef CONFIG_PTHREAD_TRYJOIN
 	tc_pthread_pthread_tryjoin_np();
+#endif
 	tc_pthread_pthread_kill();
 	tc_pthread_pthread_cond_broadcast();
 	tc_pthread_pthread_cond_init_destroy();
