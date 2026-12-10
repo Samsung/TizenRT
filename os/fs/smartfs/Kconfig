@@ -7,10 +7,22 @@ config FS_SMARTFS
 	bool "SMART file system"
 	default n
 	depends on !DISABLE_MOUNTPOINT
+	select FS_WRITABLE
 	---help---
-		Enable NuttX SMART Flash file system (SMARTFS) support.
+		Enable TinyAra SMART Flash file system (SMARTFS) support.
+		Arch-dependent fs automount option can be found at "os/arch/arm/src/<board>/Kconfig"
+
+		The SMART block driver (CONFIG_MTD_SMART) guards its whole
+		write path (BIOC_WRITESECT / BIOC_ALLOCSECT / BIOC_FREESECT /
+		BIOC_LLFORMAT) with CONFIG_FS_WRITABLE, which is a plain user
+		option in this tree, so SMARTFS has to select it: without it a
+		board that enables SMARTFS gets a block driver that can only
+		read.
 
 if FS_SMARTFS
+
+menu "SMARTFS options"
+
 config SMARTFS_ERASEDSTATE
 	hex "FLASH erased state"
 	default 0xff
@@ -22,7 +34,7 @@ config SMARTFS_ERASEDSTATE
 
 config SMARTFS_MAXNAMLEN
 	int "Maximum file name length"
-	default 16
+	default 32
 	---help---
 		The maximum size of a SMARTFS file name at a given
 		directory level.  Overall path name is not restricted
@@ -32,6 +44,13 @@ config SMARTFS_MAXNAMLEN
 			/usr/games/chess/player_stats/game1.xml
 
 		Default: 16.
+
+			Note: this value is stored in the SMARTFS low-level
+			format, so it decides the size of a directory entry
+			and therefore the layout of the whole volume.  TinyAra
+			has always shipped 32; a volume formatted by the legacy
+			stack (or by another board of this tree) cannot be
+			mounted when the name size differs.
 
 config SMARTFS_MULTI_ROOT_DIRS
 	bool "Support multiple Root Directories / Mount Points"
@@ -53,13 +72,47 @@ config SMARTFS_MULTI_ROOT_DIRS
 
 config SMARTFS_ALIGNED_ACCESS
 	bool "Ensure 16 and 32 bit accesses are aligned"
-	default n
+	default y
 	---help---
 		Performs little endian byte accesses to 16 and 32 values
 		within the directory list to ensure processors that can't
-		handle un-aligned accesses don't bomb out.  Default should
-		probably by 'Y', but set to 'N' in case any existing Big
-		Endian instances of SmartFS exist that already have
-		directories with data stored in big endian mode.
+		handle un-aligned accesses don't bomb out.  TinyAra ships
+		this as 'Y'; set it to 'N' only for existing Big Endian
+		instances of SmartFS that already have directories with data
+		stored in big endian mode.
+
+config SMARTFS_DYNAMIC_HEADER
+	bool "Dynamic Header"
+	default n
+	---help---
+		Using Modified Used Byte Method to Reduce Sector Relocation.
+
+		Changes the way the 'used bytes' count of a sector is kept
+		(a dynamic header instead of the static header field), which
+		cuts the number of sector relocations caused by in-place
+		updates on CRC protected volumes.  Both the file system
+		(smartfs.h, smartfs_utils.c, smartfs_smart.c) and the SMART
+		block driver (os/drivers/mtd/smart.c) are built with this
+		symbol, and it changes the on-flash used-byte bookkeeping, so
+		an existing volume should be re-formatted when the setting is
+		switched.
+
+config SMARTFS_ENTRY_TIMESTAMP
+	bool "Enable Timestamp for Smartfs Entry"
+	default n
+	---help---
+		Instead of RTC, Use Time stamp for UTC value of entry.
+
+		The 'utc' field of a directory entry is filled with a
+		per-mount monotonically increasing sequence
+		(smartfs_mountpt_s::entry_seq, reset at mount and advanced
+		past the largest value found on the volume) instead of
+		time(NULL).  This is what allows the power-loss sector
+		recovery run at mount (smartfs_sector_recovery()) to decide
+		which of two duplicate directory entries survives on a board
+		without an RTC, so keep it enabled together with the SMART
+		driver journaling (CONFIG_MTD_SMART_JOURNALING).
+
+endmenu
 
 endif
