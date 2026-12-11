@@ -53,18 +53,18 @@ the Apache License, which is different from Google Mock's license.
 If you are new to the project, we suggest that you read the user
 documentation in the following order:
 
-  * Learn the [basics](https://github.com/google/googletest/blob/master/googletest/docs/primer.md) of
+  * Learn the [basics](https://google.github.io/googletest/primer.html) of
     Google Test, if you choose to use Google Mock with it (recommended).
-  * Read [Google Mock for Dummies](https://github.com/google/googletest/blob/master/googlemock/docs/ForDummies.md).
+  * Read [Google Mock for Dummies](https://google.github.io/googletest/gmock_for_dummies.html).
   * Read the instructions below on how to build Google Mock.
 
 You can also watch Zhanyong's [talk](http://www.youtube.com/watch?v=sYpCyLI47rM) on Google Mock's usage and implementation.
 
 Once you understand the basics, check out the rest of the docs:
 
-  * [CheatSheet](https://github.com/google/googletest/blob/master/googlemock/docs/CheatSheet.md) - all the commonly used stuff
+  * [CheatSheet](https://google.github.io/googletest/gmock_cheat_sheet.html) - all the commonly used stuff
     at a glance.
-  * [CookBook](https://github.com/google/googletest/blob/master/googlemock/docs/CookBook.md) - recipes for getting things done,
+  * [CookBook](https://google.github.io/googletest/gmock_cook_book.html) - recipes for getting things done,
     including advanced techniques.
 
 If you need help, please check the
@@ -79,7 +79,7 @@ posting a question on the
 Google Mock is not a testing framework itself.  Instead, it needs a
 testing framework for writing tests.  Google Mock works seamlessly
 with [Google Test](https://github.com/google/googletest), but
-you can also use it with [any C++ testing framework](https://github.com/google/googletest/blob/master/googlemock/docs/ForDummies.md#using-google-mock-with-any-testing-framework).
+you can also use it with [any C++ testing framework](https://google.github.io/googletest/gmock_for_dummies.html).
 
 ### Requirements for End Users ###
 
@@ -90,7 +90,7 @@ You must use the bundled version of Google Test when using Google Mock.
 You can also easily configure Google Mock to work with another testing
 framework, although it will still need Google Test.  Please read
 ["Using_Google_Mock_with_Any_Testing_Framework"](
-    https://github.com/google/googletest/blob/master/googlemock/docs/ForDummies.md#using-google-mock-with-any-testing-framework)
+    https://google.github.io/googletest/gmock_for_dummies.html)
 for instructions.
 
 Google Mock depends on advanced C++ features and thus requires a more
@@ -282,8 +282,8 @@ may need to tweak your compiler and/or linker flags.  Please see the
 If you have custom matchers defined using `MatcherInterface` or
 `MakePolymorphicMatcher()`, you'll need to update their definitions to
 use the new matcher API (
-[monomorphic](https://github.com/google/googletest/blob/master/googlemock/docs/CookBook.md#writing-new-monomorphic-matchers),
-[polymorphic](https://github.com/google/googletest/blob/master/googlemock/docs/CookBook.md#writing-new-polymorphic-matchers)).
+[monomorphic](https://google.github.io/googletest/gmock_cook_book.html),
+[polymorphic](https://google.github.io/googletest/gmock_cook_book.html)).
 Matchers defined using `MATCHER()` or `MATCHER_P*()` aren't affected.
 
 Happy testing!
