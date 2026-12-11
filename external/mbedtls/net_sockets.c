@@ -110,10 +110,6 @@ static int wsa_init_done = 0;
 #include <netdb.h>
 #include <errno.h>
 
-#ifndef FD_SETSIZE
-#define FD_SETSIZE     (CONFIG_NFILE_DESCRIPTORS + CONFIG_NSOCKET_DESCRIPTORS)
-#endif
-
 #define IS_EINTR(ret) ((ret) == EINTR)
 
 #endif /* ( _WIN32 || _WIN32_WCE ) && !EFIX64 && !EFI32 */
