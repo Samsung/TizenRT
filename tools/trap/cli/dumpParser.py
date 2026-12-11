@@ -23,14 +23,10 @@
 from __future__ import print_function
 import re
 import os
-import string
-import sys, time
 import struct
 import subprocess
-import utils as utils
+import utils
 
-stack_details = "Asserted task's stack details\n"
-register_dump = "Asserted task's register dump\n"
 
 HEAPINFO_PATH = '../../../os/include/tinyara/mm/heapinfo_internal.h'
 file_data = 'HeapInfo'
@@ -60,7 +56,7 @@ class dumpParser:
 		self.stacksize = 0 			# Stack size set to 0 and it gets updated dynamically while using
 		self.have_ram_kernel_text = have_ram_kernel_text # Variable to check if board has kernel text in RAM region
 
-		utils.setup_symbol_table(bin_path + "System.map", 0)
+		utils.setup_symbol_table(bin_path + "System.map")
 
 		# Kernel text start & end addresses in FLASH & RAM regions
 		self.g_stext_flash = utils.get_address_of_symbol("_stext_flash")
@@ -126,9 +122,8 @@ class dumpParser:
 		if(addr is None):
 			return ('(Invalid address)', 0x0)
 		low = 0
-		high = len(self.stack_table)
+		high = len(self.stack_table) - 1
 		mid = (low + high) >> 1
-		premid = 0
 
 		while(low <= high):
 
@@ -225,19 +220,6 @@ class dumpParser:
 		if s is None:
 			if debug:
 				print('read_halfword s is None')
-			return None
-		else:
-			return s[0]
-
-	# Returns a single Byte read from given dump address "<" means little endian format
-	# B indicates Byte, It's useful while reading a String from dump
-	def read_byte(self, address, debug=False):
-		if debug:
-			print('reading {0:x}'.format(address))
-		s = self.read_string(address, '<B', debug)
-		if s is None:
-			if debug:
-				print('read_byte s is None')
 			return None
 		else:
 			return s[0]

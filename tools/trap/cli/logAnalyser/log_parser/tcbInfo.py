@@ -29,12 +29,8 @@
 #              - Interprets TCB flags to show thread type, scheduling policy, and various states
 
 from __future__ import print_function
-import os
+import re
 import logAnalyser.logUtils as logUtils
-
-tcb_info = logUtils.tcb_info
-
-partition_string = logUtils.partition_string
 
 TCB_FLAG_TTYPE_SHIFT      = (0)	                         # Bits 0-1: thread type 
 TCB_FLAG_TTYPE_MASK       = (3 << TCB_FLAG_TTYPE_SHIFT)
@@ -55,69 +51,53 @@ TCB_FLAG_EXIT_PROCESSING  = (1 << 8)                     # Bit 8: Exitting
 TCB_FLAG_SYSCALL          = (1 << 10)                    # Bit 9: In a system call 
 
 
-# API to parse asserted tcb information
-def parse_tcb_info(parser):
-    current_line = ""
-    print("\nt. Asserted TCB info:\n")
-    with open(parser.log_file) as searchfile:
-        for line in searchfile:
-            if partition_string in line:
-                line = next(searchfile)
-                current_line = line
-                line = next(searchfile)
-                continue
-            if tcb_info in current_line:
-                while '==================' not in line:
-                    data = line.replace("|", " ").replace("/", " ").replace("\n", " ").split(":")[2]
-                    data = str(list(filter(None, data.split(" ")))[0])
-                    if "State" in line:
-                        line = line.replace(" " + data, parser.task_state[data.split()[0]])
-                    elif "Syscall" in line:
-                        app_idx = logUtils.is_app_text_address(parser, data)
-                        if app_idx:
-                            if parser.xip_enabled:
-                                addr = data
-                            else:
-                                addr = data - int(hex(parser.g_stext_app[app_idx - 1]), 16)
-                            f = os.popen('arm-none-eabi-addr2line -f -e ' + parser.bin_path + parser.app_name[app_idx - 1] + '_dbg ' + hex(int(addr, 16)))
-                            result = f.read()
-                            if '??' not in result and '$d' not in result:
-                                line = line.replace(data, result.replace("\n"," ").split()[0])
-                        elif logUtils.is_kernel_text_address(parser, data):
-                            f = os.popen('arm-none-eabi-addr2line -f -e ' + parser.elf + ' ' + hex(int(data, 16)))
-                            result = f.read()
-                            if '??' not in result and '$d' not in result:
-                                line = line.replace(data, result.replace("\n"," ").split()[0])
-                    elif "Flags" in line:
-                        flag = int(data)
-                        line = line.replace("\n","")
-                        if (TCB_FLAG_TTYPE_TASK & flag):
-                            line += "\t - User Task"
-                        elif TCB_FLAG_TTYPE_PTHREAD & flag:
-                            line += "\t - User Pthread"
-                        elif TCB_FLAG_TTYPE_KERNEL & flag:
-                            line += "\t - Kernel Thread"
-                        if TCB_FLAG_NONCANCELABLE & flag:
-                            line += "\t - Non-cancellable Pthread"
-                        if TCB_FLAG_CANCEL_DEFERRED & flag:
-                            line += "\t - Cancel Deffered"
-                        if TCB_FLAG_CANCEL_PENDING & flag:
-                            line += "\t - Cancel Pending"
-                        if TCB_FLAG_ROUND_ROBIN & flag:
-                            line += "\t - Round Robin"
-                        elif TCB_FLAG_SCHED_FIFO & flag:
-                            line += "\t - FIFO"
-                        elif TCB_FLAG_SCHED_SPORADIC & flag:
-                            line += "\t - Sporadic"
-                        if TCB_FLAG_CPU_LOCKED & flag:
-                            line += "\t - CPU Locked"
-                        if TCB_FLAG_EXIT_PROCESSING & flag:
-                            line += "\t - Exiting"
-                        if TCB_FLAG_SYSCALL & flag:
-                            line += "\t - In a System Call"
-                        line += "\n"
-                    print(' '.join(line.split(":", 1)[1:]), end = "")
-                    line = next(searchfile)
-                break
-            
+def describe_flags(flag):
+    description = ''
+    task_type = flag & TCB_FLAG_TTYPE_MASK
+    if task_type == TCB_FLAG_TTYPE_TASK:
+        description += "\t - User Task"
+    elif task_type == TCB_FLAG_TTYPE_PTHREAD:
+        description += "\t - User Pthread"
+    elif task_type == TCB_FLAG_TTYPE_KERNEL:
+        description += "\t - Kernel Thread"
+    if TCB_FLAG_NONCANCELABLE & flag:
+        description += "\t - Non-cancellable Pthread"
+    if TCB_FLAG_CANCEL_DEFERRED & flag:
+        description += "\t - Cancel Deferred"
+    if TCB_FLAG_CANCEL_PENDING & flag:
+        description += "\t - Cancel Pending"
+    policy = flag & TCB_FLAG_POLICY_MASK
+    if policy == TCB_FLAG_ROUND_ROBIN:
+        description += "\t - Round Robin"
+    elif policy == TCB_FLAG_SCHED_FIFO:
+        description += "\t - FIFO"
+    elif policy == TCB_FLAG_SCHED_SPORADIC:
+        description += "\t - Sporadic"
+    elif policy == TCB_FLAG_SCHED_OTHER:
+        description += "\t - Other"
+    if TCB_FLAG_CPU_LOCKED & flag:
+        description += "\t - CPU Locked"
+    if TCB_FLAG_EXIT_PROCESSING & flag:
+        description += "\t - Exiting"
+    if TCB_FLAG_SYSCALL & flag:
+        description += "\t - In a System Call"
+    return description
 
+
+def parse_tcb_info(parser):
+    print("\nt. Asserted TCB info:\n")
+    with open(parser.log_file) as source:
+        for row in logUtils.section_lines(source, logUtils.tcb_headings, before_saved_tasks=True):
+            line = re.sub(r'^\s*task_show_tcbinfo:\s*', '', row.rstrip())
+            label, separator, value = line.partition(':')
+            field = label.strip()
+            data = value.strip()
+            if field == 'State':
+                value = parser.task_state.get(data, value)
+            elif field == 'Flags' and data.isdecimal():
+                value += describe_flags(int(data))
+            elif re.fullmatch(r'Syscall\s+\d+', field) and re.fullmatch(r'(?:0[xX])?[0-9a-fA-F]+', data):
+                symbol = logUtils.resolve_address(parser, int(data, 16))
+                if symbol and symbol.function:
+                    value = ' ' + symbol.function
+            print(' ' + label + separator + value)

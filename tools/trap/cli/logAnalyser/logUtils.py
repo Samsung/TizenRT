@@ -21,13 +21,18 @@
 # formatting, crash type detection, address validation, and state mapping
 
 from __future__ import print_function
+from collections import namedtuple
+import re
+
+import utils
 
 # strings used for log analysis
 assertion_details = "Assertion details\n"
 stack_details = "Asserted task's stack details\n"
-register_dump = "Asserted task's register dump\n"
+register_headings = ("Task register dump",)
+all_tasks_heading = "All tasks: register and stack dump"
 BIN_ADDR_FXN = "Loading location information\n"
-tcb_info = "Asserted task's TCB info"
+tcb_headings = ("Task TCB info",)
 
 partition_string = "==========================================================="
 
@@ -36,11 +41,52 @@ closing_log_line = "############################################################
 
 
 
-def format_output(res, string):
-    r = res.split('\n')
-    print('\t- symbol addr {0}       : {1}'.format(string, r[0]))
-    print('\t- function name {0}     : {1}'.format(string, r[1]))
-    print('\t- file {0}              : {1}'.format(string, r[2]))
+def section_lines(source, headings, before_saved_tasks=False):
+    """Yield the first matching section. The final separator is optional."""
+    if before_saved_tasks:
+        # A watchdog may print another task's registers before it raises the assertion.
+        start = source.tell()
+        for line in source:
+            if line.strip() == assertion_details.strip():
+                break
+        else:
+            source.seek(start)
+
+    for line in source:
+        heading = line.strip()
+        if before_saved_tasks and (heading in (all_tasks_heading, assertion_details.strip()) or
+                                   heading.startswith('Task pid=')):
+            return
+        if heading in headings:
+            for number, row in enumerate(source):
+                if row.strip() == partition_string:
+                    if number == 0:
+                        continue
+                    return
+                yield row
+            return
+
+
+_REGISTERS = re.compile(r'^(?:(?:arm|up)_registerdump:\s*)?R8:\s*((?:[0-9a-fA-F]{8}\s+){7}[0-9a-fA-F]{8})$')
+_STACK_ROW = re.compile(r'^(?:up_stackdump:\s*)?([0-9a-fA-F]{8}):\s*(.*)$')
+
+
+def registers_from_row(line):
+    match = _REGISTERS.fullmatch(line.strip())
+    return match.group(1).split() if match else None
+
+
+def stack_words(base, contents):
+    for i, word in enumerate(contents.split()):
+        if re.fullmatch(r'[0-9a-fA-F]{1,8}', word):
+            yield base + 4 * i, int(word, 16)
+
+
+def stack_row(line):
+    match = _STACK_ROW.fullmatch(line.strip())
+    if match:
+        yield from stack_words(int(match.group(1), 16), match.group(2))
+
 
 def print_crash_type(parser, string):
     if 'up_memfault' in string:
@@ -63,28 +109,85 @@ def print_crash_type(parser, string):
     else:
         print('\n2. Crash type               : etc')
     if (parser.crash_type_assert == True):
-        print('\n3. Crash point\n\t-', string.split(': ',1)[1])
+        print('\n3. Crash point\n\t-', string[string.index('Assertion failed'):])
     else:
         print('   Crash log\n\t-', string)
 
-def is_app_text_address(parser, address):
-	idx = 0
-	# Check the application text address range
-	for idx in range(parser.g_app_idx):
-		if (address >= hex(parser.g_stext_app[idx]) and address < hex(parser.g_etext_app[idx])):
-			return (idx + 1)
-	if (idx == parser.g_app_idx):
-		return False
-
-
-# Function to check if address lies in the kernel text address range
 def is_kernel_text_address(parser, address):
-
-    # Check the kernel text address range
-    if (address >= hex(parser.g_stext_ram) and address < hex(parser.g_etext_ram)) or (address >= hex(parser.g_stext_flash) and address < hex(parser.g_etext_flash)):
-        return True
-    else:
+    if isinstance(address, str):
+        try:
+            address = int(address, 16)
+        except ValueError:
+            return False
+    if not isinstance(address, int):
         return False
+    return any(start is not None and end is not None and start <= address < end
+               for start, end in ((parser.g_stext_flash, parser.g_etext_flash),
+                                  (parser.g_stext_ram, parser.g_etext_ram)))
+
+
+Symbol = namedtuple('Symbol', 'binary elf_address function location')
+
+
+def binary_candidates(parser, address):
+    """Yield (binary index, ELF address) for a runtime code address."""
+    if not address:
+        return
+    if is_kernel_text_address(parser, address):
+        yield 0, address
+    elif parser.read_all_elf:
+        # Only fixed-address XIP binaries can be searched without load locations.
+        if parser.xip_enabled:
+            for index in range(1, len(parser.app_name) + 1):
+                yield index, address
+    else:
+        for index, (start, end) in enumerate(zip(parser.g_stext_app, parser.g_etext_app), 1):
+            if start <= address < end:
+                yield index, address if parser.xip_enabled else address - start
+                return
+
+
+def cache_stack_symbols(parser):
+    addresses = {}
+    with open(parser.log_file) as source:
+        for line in source:
+            for _, value in stack_row(line):
+                for index, address in binary_candidates(parser, value):
+                    addresses.setdefault(index, set()).add(address)
+    for index, values in addresses.items():
+        elf = parser.elf if index == 0 else parser.app_elfs[index - 1]
+        if elf:
+            parser.source_lines.setdefault(index, {}).update(utils.lookup_source_lines(elf, sorted(values)))
+
+
+def resolve_address(parser, address):
+    for index, elf_address in binary_candidates(parser, address):
+        cache = parser.source_lines.setdefault(index, {})
+        if elf_address not in cache:
+            elf = parser.elf if index == 0 else parser.app_elfs[index - 1]
+            if elf:
+                cache.update(utils.lookup_source_lines(elf, [elf_address]))
+            else:
+                cache[elf_address] = (None, None)
+        function, location = cache[elf_address]
+        function = function or utils.code_symbol(index, elf_address)
+        if not index or not parser.read_all_elf or function or location:
+            return Symbol(index, elf_address, function, location)
+    return None
+
+
+def binary_name(parser, index):
+    return parser.app_name[index - 1] if index else 'kernel'
+
+
+def print_stack_symbol(parser, stack_addr, address):
+    symbol = resolve_address(parser, address)
+    if not symbol or not (symbol.function or symbol.location):
+        return False
+    print("{:8}\t {:8}\t {} binary    {: <45}  {}".format(
+        hex(stack_addr), hex(symbol.elf_address), binary_name(parser, symbol.binary),
+        symbol.function or '??', symbol.location or 'File not found'))
+    return True
 
 
 def convert_stateno_statemsg(parser):

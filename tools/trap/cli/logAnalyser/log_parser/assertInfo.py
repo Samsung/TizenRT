@@ -20,13 +20,8 @@
 # Description: Contains functions for parsing assertion information from log files
 
 from __future__ import print_function
-import utils
 import logAnalyser.logUtils as logUtils
 
-
-stack_details = logUtils.stack_details
-
-partition_string = logUtils.partition_string
 
 def get_assert_location(log_file):
     with open(log_file) as searchfile:
@@ -48,7 +43,8 @@ def get_assert_location(log_file):
                 print('\n\t- Code asserted in normal thread.')
 
 
-def check_IRQ_assertion(log_file, bin_path, app_name):
+def check_IRQ_assertion(parser):
+    log_file = parser.log_file
     is_interrupt_mode = 0
     with open(log_file) as searchfile:
         for line in searchfile:
@@ -63,7 +59,8 @@ def check_IRQ_assertion(log_file, bin_path, app_name):
                 # It displays the interrupt handler information corresponding to the Interrupt
                 print("\n5. Assertion Data during interrupt mode:\n")
                 print('\t- Interrupt handler at addr\t\tSymbol_name')
-                utils.print_interrupt_handler_data(log_file, bin_path, app_name)
+            if is_interrupt_mode and 'IRQ handler:' in line:
+                print_code_address(parser, line.rsplit(':', 1)[-1])
 
     with open(log_file) as searchfile:
         for line in searchfile:
@@ -89,44 +86,36 @@ def memory_allocation_failure(log_file):
                 print(line)
 
 
-def print_current_task(log_file, bin_path, app_name):
-    current_line = ""
+def print_code_address(parser, value):
+    try:
+        address = int(value.strip().rstrip('.'), 16)
+    except ValueError:
+        return
+    symbol = logUtils.resolve_address(parser, address)
+    if symbol:
+        print('\t  {:#x}\t{}'.format(address, symbol.function or '??'))
 
-    with open(log_file) as searchfile:
-        for line in searchfile:
-            if partition_string in line:
-                line = next(searchfile)
-                current_line = line
-                line = next(searchfile)
-                continue
-            
-            # Print the current stack pointer value
-            if current_line == stack_details and ' sp:' in line:
-                word = line.split(':')
-                # word[2] contains the current stack pointer
-                stack_curr = int(word[2], 16)
-                print("\n\t- Current stack pointer:\t\t", hex(stack_curr))
-            # Print the current running work function
+
+def print_current_task(parser):
+    with open(parser.log_file) as source:
+        for line in logUtils.section_lines(source, (logUtils.stack_details.strip(),)):
+            if ' sp:' in line:
+                print("\n\t- Current stack pointer:\t\t", line.rsplit(':', 1)[-1].strip())
+        source.seek(0)
+        for line in source:
             if 'Running work function is' in line:
-                word = line.split(' ')
-                # Last word[-1] contains the current running work function
-                wf = word[-1]
-                curr_worker = int(wf[:-2], 16)
-                print("\t- Current running work function is:\t", hex(curr_worker))
-                # It displays the symbol corresponding to the current running work function
-                print('\nCurrent running work function\t\tFile_name')
-                utils.print_running_work_function(log_file, bin_path, app_name)
-
+                address = line.split()[-1]
+                print("\t- Current running work function is:\t", address.rstrip('.'))
+                print_code_address(parser, address)
 
 # API to find point of assertion
 def parse_assert_info(parser):
-    log_file, bin_path, app_name = parser.log_file, parser.bin_path, parser.app_name
+    log_file = parser.log_file
 
     with open(parser.log_file) as searchfile:
         for line in searchfile:
             if 'ERROR: Stack pointer is not within any of the allocated stack' in line:
-                word = line.split(':')
-                print('\n\t-', word[1], ':', word[2])
+                print('\n\t-', line[line.index('ERROR:'):].rstrip())
 
     print('\n4. Code asserted in:')
 
@@ -135,7 +124,7 @@ def parse_assert_info(parser):
 
 
     # Parse the contents based on tokens in log file for assert during interrupt context
-    is_interrupt_mode = check_IRQ_assertion(log_file, bin_path, app_name)
+    is_interrupt_mode = check_IRQ_assertion(parser)
 
 
     if (is_interrupt_mode):
@@ -148,6 +137,6 @@ def parse_assert_info(parser):
 
 
     # Parse the contents based on tokens in log file.
-    print_current_task(log_file, bin_path, app_name)
+    print_current_task(parser)
 
     

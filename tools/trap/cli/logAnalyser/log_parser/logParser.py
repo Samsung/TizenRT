@@ -22,22 +22,14 @@
 
 from __future__ import print_function
 import re
-import os
-import string
-import sys, time
-from array import *
-import utils as utils
+import utils
 import logAnalyser.logUtils as logUtils
 import logAnalyser.log_parser.heapNode as heapNode
 import logAnalyser.log_parser.assertInfo as assertInfo
 import logAnalyser.log_parser.crashPoint as crashPoint
 import logAnalyser.log_parser.tcbInfo as tcbInfo
-
-
-stack_details = logUtils.stack_details
-register_dump = logUtils.register_dump
-
-partition_string = logUtils.partition_string
+import logAnalyser.log_parser.semaphoreInfo as semaphoreInfo
+import logAnalyser.log_parser.taskStacks as taskStacks
 
 
 class logParser:
@@ -48,10 +40,11 @@ class logParser:
 		self.log_file = log_file			 # Path of Log file passed as argument
 
 		self.g_app_idx = 0                        # To extract number of apps dynamically
-		self.g_assertpc = 0                       # To extract the global PC value g_assertpc
-		self.g_stext_app = [0] * 10
-		self.g_etext_app = [0] * 10
+		self.g_stext_app = []
+		self.g_etext_app = []
 		self.app_name = []
+		self.app_elfs = []
+		self.source_lines = {}
 		self.read_all_elf = False
 		self.crash_type_assert = False
 		self.task_state = dict()
@@ -71,180 +64,84 @@ class logParser:
 
 	# API to Parse the call stack from input log file and to print stack values
 	def parse_call_stack(self):
-		stack_addr = 0x00000000
-		stack_val = 0x00000000
-		current_line = ""
-			
 		print('Stack_address\t Symbol_address\t Symbol location  {: <45}  File_name'.format("Symbol_name"))
+		with open(self.log_file) as source:
+			for line in logUtils.section_lines(source, (logUtils.stack_details.strip(),)):
+				if line.rstrip().endswith(('stack:', 'stack dump:')):
+					print(line.strip())
+				for location, value in logUtils.stack_row(line):
+					logUtils.print_stack_symbol(self, location, value)
 
-		# Parse the contents based on tokens in log file.
-		with open(self.log_file) as searchfile:
-			for line in searchfile:
-				if partition_string in line:
-					line = next(searchfile)
-					current_line = line
-					line = next(searchfile)
-					continue
-				if current_line == register_dump:
-					word = line.split(':')
-					# word[1] contains the register name i.e R0 or R8
-					reg = word[1].split()
-
-					if reg[0] == 'R8':
-						t = word[2].split()
-						# Check for corruption of PC value in logs
-						if (len(word[2].split()) != 8):
-							print('\nAssert logs are corrupted, and we are not able to determine the value of PC.\n')
-							continue
-					continue
-
-				if 'stack:' in line:
-					word = line.split(':')
-					print(word[1])
-				if 'stack dump:' in line:
-					word = line.split(':')
-					print(word[1])
-
-				# Read the stack contents of aborted stack and check for valid addresses
-				if current_line == stack_details and 'up_stackdump' in line:
-					word = line.split(':')
-					t = word[2].split()
-					stack_addr = int(word[1], 16)
-					for sub_word in t:
-						stack_addr = stack_addr + 4
-						# Check for valid address, else move to the next sub_word
-						if (sub_word == 'xxxxxxxx'):
-							continue
-						if (utils.bytes_needed(int(sub_word,16)) != 4):
-							continue
-
-						stack_val = int(sub_word,16)
-						# Check if the stack address lies in kernel text address range
-						if (logUtils.is_kernel_text_address(self, hex(stack_val))):
-							#If yes, print it's corresponding symbol
-							utils.print_symbol(stack_addr, stack_val, 0, self.bin_path, self.app_name)
-						else:
-							if self.read_all_elf:
-								if not self.xip_enabled:
-									stack_val = stack_val - int(self.g_stext_app[is_app_symbol - 1])
-								for i in range(self.g_app_idx):
-									utils.print_symbol(stack_addr, stack_val, i + 1, self.bin_path, self.app_name)
-							else:
-								# Check if the stack address lies in application text address range
-								is_app_symbol = logUtils.is_app_text_address(self, hex(stack_val))	# app index in case of application symbol
-								if (is_app_symbol):
-									#If yes, print it's corresponding symbol
-									if not self.xip_enabled:
-										stack_val = stack_val - int(self.g_stext_app[is_app_symbol - 1])
-									utils.print_symbol(stack_addr, stack_val, is_app_symbol, self.bin_path, self.app_name)
-
-	# Function to Parse the input log file (which contains wrong stackdump during assert)
 	def print_wrong_sp(self):
-		stack_addr = 0x00000000
-		format_print = True
-
-		# Parse the contents based on tokens in log file.
-		with open(self.log_file) as searchfile:
-			for line in searchfile:
-				# Read the stack contents of aborted stack and check for valid addresses
-				if 'Wrong Stack pointer' in line:
-					word = line.split(':')
-					t = word[2].split()
-					s = word[1].split()
-					stack_addr = int(s[-1], 16)
-					for sub_word in t:
-						stack_addr = stack_addr + 4
-						# Check for valid address, else move to the next sub_word
-						if (sub_word == 'xxxxxxxx'):
-							continue
-						if (utils.bytes_needed(int(sub_word,16)) != 4):
-							continue
-
-						stack_val = int(sub_word,16)
-						# Check if the stack address lies in kernel text address range
-						if (logUtils.is_kernel_text_address(self, hex(stack_val))):
-							if (format_print):
-								print('\t- SP is out of the stack range. Debug symbols corresponding to the wrong stack pointer addresses are given below:')
-								print('Stack_address\t Symbol_address\t Symbol location  {: <45}  File_name'.format("Symbol_name"))
-								format_print = False
-							#If yes, print it's corresponding symbol
-							utils.print_symbol(stack_addr, stack_val, 0, self.bin_path, self.app_name)
-						# Check if the stack address lies in application text address range
-						is_app_symbol = logUtils.is_app_text_address(self, hex(stack_val))	# app index in case of application symbol
-						if (is_app_symbol):
-							if (format_print):
-								print('\t- SP is out of the stack range. Debug symbols corresponding to the wrong stack pointer addresses are given below:')
-								print('Stack_address\t Symbol_address\t Symbol location  {: <45}  File_name'.format("Symbol_name"))
-								format_print = False
-							#If yes, print it's corresponding symbol
-							if not self.xip_enabled:
-								stack_val = stack_val - int(self.g_stext_app[is_app_symbol - 1])
-							utils.print_symbol(stack_addr, stack_val, is_app_symbol, self.bin_path, self.app_name)
+		with open(self.log_file) as source:
+			for line in source:
+				match = re.search(r'\bWrong Stack pointer\s+([0-9a-fA-F]+)(?::\s*(.*))?$', line.rstrip())
+				if not match:
+					continue
+				sp = int(match.group(1), 16)
+				print('\t- SP {:#010x} is outside the stack range.'.format(sp))
+				if match.group(2):
+					print('Stack_address\t Symbol_address\t Symbol location  {: <45}  File_name'.format("Symbol_name"))
+					for location, value in logUtils.stack_words(sp, match.group(2)):
+						logUtils.print_stack_symbol(self, location, value)
 
 	# API to parse heap region information and check heap corruption details
 	def parse_heap_info(self):
-		current_line = ""
 		print('\nh. Heap Region information:\n')
 
-		with open(self.log_file) as searchfile:
-			heap_corr = 0
-			for line in searchfile:
-				# Check if there is heap corruption or not
+		with open(self.log_file) as source:
+			corruption = False
+			checked = False
+			for line in source:
 				if 'Heap corruption detected' in line:
-						heap_corr = 1
-			if (heap_corr == 1):
-				print('\t!!!! HEAP CORRUPTION DETECTED !!!!\n\n')
-			else:
-				print('\t!!!! NO HEAP CORRUPTION DETECTED !!!!\n\n')
+					corruption = True
+				elif 'No heap corruption detected' in line:
+					checked = True
+			if corruption:
+				print('\t!!!! HEAP CORRUPTION DETECTED !!!!\n')
+			elif checked:
+				print('\t!!!! NO HEAP CORRUPTION DETECTED !!!!\n')
 
-		with open(self.log_file) as searchfile:
-		# Parse the contents based on tokens in log file for heap corruption
-			for line in searchfile:
-				# Print the heap corruption data (if any)
+			source.seek(0)
+			for line in source:
 				if 'Checking kernel heap for corruption' in line:
-					print("Checking kernel heap for corruption")
-					line = next(searchfile)
-					line = next(searchfile)
-					if heapNode.parseCorruptHeapInfo(line, self.g_app_idx, self.g_stext_app, self.g_etext_app,self.app_name, self.elf, self.bin_path, self.xip_enabled, searchfile) == False:
-						print("No Kernel heap corruption detected.\n")
-
-				if 'Checking app heap for corruption' in line:
-					print("Checking application heap for corruption")
-					line = next(searchfile)
-					line = next(searchfile)
-					if heapNode.parseCorruptHeapInfo(line, self.g_app_idx, self.g_stext_app, self.g_etext_app,self.app_name, self.elf, self.bin_path, self.xip_enabled, searchfile) == False:
-						print("No app heap corruption detected.\n")
+					heap = 'kernel'
+				elif 'Checking app heap for corruption' in line:
+					heap = 'application'
+				else:
+					continue
+				print('Checking {} heap for corruption'.format(heap))
+				next(source, '')  # Opening separator
+				first = next(source, '')
+				if 'Heap start =' not in first:
+					print('Heap region information unavailable.')
+					continue
+				try:
+					heapNode.parseCorruptHeapInfo(first, source, self)
+				except (StopIteration, ValueError, IndexError):
+					print('Incomplete heap node information.')
 
 	# API to print all the runnning TCB in the system
 	def print_task_list(self):
-		#Parse content of file for displaying tasks
-		with open(self.log_file) as searchfile:
-			for line in searchfile:
-				if 'Stack overflow error has occurred' in line:
-					print("\n!! Stack overflow error has occurred !!")
-				if 'List of all tasks in the system' in line:
+		with open(self.log_file) as source:
+			if any('Stack overflow error has occurred' in line for line in source):
+				print("\n!! Stack overflow error has occurred !!")
+			source.seek(0)
+			for number, line in enumerate(logUtils.section_lines(source, ('List of all tasks in the system',))):
+				if number == 0:
 					print("\nList of all tasks in the system:\n")
-					line = next(searchfile)
-					line = next(searchfile)
-					print(line[0:], end = "")
-					line = next(searchfile)
-					while line != "No more lines" and '==================' not in line:
-						if '----------------------------' in line:
-							print(line[0:], end = "")
-							line = next(searchfile, "No more lines")
-							continue
-						current_line = line.replace("|", " ").replace("/", " ").replace("\n", " ").split(" ")
-						current_line = list(filter(None, current_line))
-						state = current_line[len(current_line) - 1]
-						line = line.replace("         " + state, self.task_state[state])
-						print(line[0:], end = "")
-						line = next(searchfile, "No more lines")
+				row, separator, state = line.rstrip('\n').rpartition('|')
+				if separator and state.strip() in self.task_state:
+					print(row + separator + self.task_state[state.strip()])
+				else:
+					print(line, end='')
 
 	# Function to Parse the i/p log file in case of app crashes to corresponding app display debug symbols
 	def parse_log(self):
 
-		os.system("nm --defined-only -n -C " + self.bin_path + "tinyara.axf > " + self.bin_path + "Kernel.map")
-		utils.setup_symbol_table(self.bin_path + "Kernel.map", 0)
+		utils.code_tables.clear()
+		self.source_lines.clear()
+		utils.load_log_symbols(self.elf, 0)
 
 		# Refine build feature flags from the kernel symbol table when .config
 		# did not provide them. This makes -t (log) mode work without .config.
@@ -259,17 +156,21 @@ class logParser:
 			if utils.get_address_of_symbol("_stext_ram") is not None and utils.get_address_of_symbol("_etext_ram") is not None:
 				self.have_ram_kernel_text = True
 
-		for idx in range(self.g_app_idx):
-			os.system("nm --defined-only -n -C " + self.bin_path + self.app_name[idx] + "_dbg > " + self.bin_path + self.app_name[idx] + ".map")
-			utils.setup_symbol_table(self.bin_path + self.app_name[idx] + ".map", idx + 1)
+		for index, elf in enumerate(self.app_elfs, 1):
+			if elf:
+				utils.load_log_symbols(elf, index)
 
 		# Find crash Point
 		crashPoint.find_crash_point(self)
+		logUtils.cache_stack_symbols(self)
 
 		# Find point of assertion and assertion details
 		assertInfo.parse_assert_info(self)
 
 		# It displays the debug symbols corresponding to all the addresses in the kernel and application text address range
+		fault_pid = taskStacks.asserted_pid(self.log_file)
+		if fault_pid is not None:
+			print('Asserted task PID: {}'.format(fault_pid))
 		self.parse_call_stack()
 
 		# Parse heap region information
@@ -278,6 +179,9 @@ class logParser:
 		# Parse asserted tcb information
 		tcbInfo.parse_tcb_info(self)
 
+		# Parse semaphore relationships and identify circular waits
+		semaphoreInfo.parse_semaphore_info(self)
+
 		print('\nx. Miscellaneous information:')
 
 		# It displays the debug symbols corresponding to all the wrong sp addresses (if any)
@@ -285,5 +189,8 @@ class logParser:
 
 		# print current running task List
 		self.print_task_list()
+
+		# Show saved task stacks after the rest of the crash report.
+		taskStacks.print_task_stacks(self, fault_pid)
 
 	
