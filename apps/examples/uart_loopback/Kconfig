@@ -7,7 +7,23 @@ config EXAMPLES_UART_LOOPBACK
 	bool "UART loopback test application"
 	default n
 	---help---
-		Enable UART loopback test application
+		Enable UART loopback test application.
+		"uart_loopback start/stop" sends a fixed string periodically.
+		"uart_loopback perf" streams sequence-numbered frames at a given
+		baud rate and reports lost and corrupted frames. The serial driver
+		drops received bytes silently when its receive buffer is full, so
+		size CONFIG_UARTn_RXBUFSIZE of the tested port for the longest
+		delay of the reader under the expected system load.
+		"uart_loopback suite" runs 1B frames, 1024B frames and a 120 s
+		soak of 256B frames at each standard baud rate of termios.h from
+		9600 to 3000000 and at 8000000, and reports the highest baud rate
+		that passes all of them together with every lower rate. It takes
+		43 minutes or more when every rate passes. A run passes
+		only without lost or corrupted data; the reported KB/s is for
+		comparison with the throughput an application needs. TX and RX
+		share the clock of one UART, so the test does not measure a
+		baud rate error against another device. Use -l to tell a wiring
+		problem from a UART problem.
 
 config USER_ENTRYPOINT
 	string

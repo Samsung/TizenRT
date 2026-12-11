@@ -80,6 +80,9 @@
 #ifdef CONFIG_PM
 #include <tinyara/pm/pm.h>
 #endif
+#ifdef CONFIG_SMP
+#include <tinyara/spinlock.h>
+#endif
 
 
 /************************************************************************************
@@ -287,6 +290,13 @@ static int uart_putxmitchar(FAR uart_dev_t *dev, int ch, bool oktoblock)
 			if (dev->isconsole) {
 				log_dump_save(ch);
 			}
+#endif
+#ifdef CONFIG_SMP
+			/* The Tx interrupt may run on another CPU.  Make the character
+			 * visible before the head index that publishes it.
+			 */
+
+			SP_DMB();
 #endif
 			dev->xmit.head = nexthead;
 			return OK;
@@ -646,6 +656,16 @@ static ssize_t uart_read(FAR struct file *filep, FAR char *buffer, size_t buflen
 
 		tail = rxbuf->tail;
 		if (rxbuf->head != tail) {
+#ifdef CONFIG_SMP
+			/* The Rx interrupt may run on another CPU.  Read the character
+			 * only after the head index that published it.  This barrier
+			 * also completes the previous character read before the tail
+			 * update below can free that slot for reuse.
+			 */
+
+			SP_DSB();
+#endif
+
 			/* Take the next character from the tail of the buffer */
 
 			ch = rxbuf->buffer[tail];
