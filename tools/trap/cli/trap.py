@@ -43,6 +43,8 @@ arch_family_v7r = False
 BIN_PATH = '../../../build/output/bin/'
 CONFIG_PATH = '../../../os/.config'
 MAKEFILE_PATH = '../../../os/Make.defs'
+# Kernel ELF file names probed in order when Make.defs is unavailable
+KERNEL_ELF_CANDIDATES = ['tinyara.axf', 'tinyara', 'tinyara.elf']
 
 
 def usage():
@@ -55,7 +57,9 @@ def usage():
 	print('\t-t, --log_file                  Enter Logfile which contains stackdump during assert')
 	print('\t-b, --bin_path                  Enter binary folder path other than default binary')
 	print('\t-c, --config_Path               Enter configuration file path for above binary')
-	print('\t-e, --elf_path                  Enter kernel elf file name')
+	print('\t-e, --elf_path                  Enter kernel elf file name in the binary folder')
+	print('\t                                Default: tinyara<EXEEXT> from Make.defs, or if Make.defs is absent,')
+	print('\t                                the first existing one of ' + ', '.join(KERNEL_ELF_CANDIDATES))
 	print('\t    --arch=ARCH                 Target architecture (e.g. armv7-r). Fallback for dump parsing when .config is absent')
 	print('\t-h, --help                      Show help')
 	print('Note: Architecture other than arm v7-r don\'t support dump parsing')
@@ -98,9 +102,16 @@ def print_trap_output_header(lparser):
 		print('Number of binaries          : %d [kernel + apps]' % (lparser.g_app_idx + 1))
 	else:
 		print('Number of binary            : 1 [kernel]')
-	print('"kernel" elf_file           :', lparser.elf)
+	if lparser.elf:
+		print('"kernel" elf_file           :', lparser.elf)
+	else:
+		print('"kernel" elf_file           : None (not provided / not found)')
 	for app_idx in range(lparser.g_app_idx):
-		print('"' + lparser.app_name[app_idx] + '"', 'elf_file            :', lparser.bin_path + lparser.app_name[app_idx] + '_dbg ')
+		app_elf = lparser.bin_path + lparser.app_name[app_idx] + '_dbg'
+		if os.path.exists(app_elf):
+			print('"' + lparser.app_name[app_idx] + '"', 'elf_file            :', app_elf + ' ')
+		else:
+			print('"' + lparser.app_name[app_idx] + '"', 'elf_file            : None (not found)')
 	print('*************************************************************')
 	print('')
 
@@ -139,15 +150,29 @@ def check_required_config(data, arch_arg=None):
 	if data is not None and not 'CONFIG_DEBUG_MM_HEAPINFO=y' in data:
 			print('DEBUG_MM_HEAPINFO is not enable. Enable DEBUG_MM_HEAPINFO to see heap usage')
 
-def check_path(log_file, dump_file, elf_path):
-	if not elf_path:
-		# Read tinyara extension from Make.defs
+def find_kernel_elf():
+	# Read tinyara extension from Make.defs
+	ext = None
+	try:
 		with open(MAKEFILE_PATH, 'r') as fd:
 			lines = fd.readlines()
 			for line in lines:
 				if 'EXEEXT =' in line:
 					ext = (line.split("=")[1].strip())
-		elf = (BIN_PATH + 'tinyara' + ext)
+	except (IOError, OSError):
+		pass
+	if ext is not None:
+		return BIN_PATH + 'tinyara' + ext
+
+	# Make.defs is unavailable: pick the first kernel ELF found in BIN_PATH
+	for name in KERNEL_ELF_CANDIDATES:
+		if os.path.exists(BIN_PATH + name):
+			return BIN_PATH + name
+	return BIN_PATH + KERNEL_ELF_CANDIDATES[0]
+
+def check_path(log_file, dump_file, elf_path):
+	if not elf_path:
+		elf = find_kernel_elf()
 	else:
 		elf = BIN_PATH + elf_path
 
@@ -156,17 +181,25 @@ def check_path(log_file, dump_file, elf_path):
 		print('Usage error: Must specify one of the -t or -e options. Plz find below for proper usage')
 		usage()
 
-	exist_check_list = [
-		("dump_file", dump_file),
-		("log_file", log_file),
-		("elf", elf)
-	]
-
-	#check if path exist for each required file.
-	for name, path in exist_check_list:
-		if path and not os.path.exists(path):
-			print(f"{path} does not exist. Please provide the proper path for {name}...")
+	if dump_file:
+		if not os.path.exists(dump_file):
+			print(f"{dump_file} does not exist. Please provide the proper path for dump_file...")
 			sys.exit(1)
+		if not os.path.exists(elf):
+			print(f"{elf} does not exist. Please provide the proper path for elf...")
+			print('Use -e to specify the kernel ELF file name in the binary folder.')
+			sys.exit(1)
+
+	if log_file:
+		if not os.path.exists(log_file):
+			print(f"{log_file} does not exist. Please provide the proper path for log_file...")
+			sys.exit(1)
+		if not os.path.exists(elf):
+			print('Warning: Kernel ELF file not found at {0}'.format(elf))
+			print('         Continuing without ELF. Symbol resolution will be skipped.')
+			print('         Use -e to specify the kernel ELF file name in the binary folder.')
+			elf = None
+
 	return elf
 
 def main():
@@ -205,7 +238,7 @@ def main():
 		elif opt in ('-c', '--config_path'):
 			config_path = arg
 			CONFIG_PATH = config_path
-		elif opt in ('-e', '--elf_ext'):
+		elif opt in ('-e', '--elf_path'):
 			elf_path = arg
 		elif opt == '--arch':
 			arch_arg = arg
