@@ -81,10 +81,15 @@ int get_errno(void);
 #include <stdint.h>
 
 /* Size of the buffer that carries the ASSERT_INFO message to up_assert().
- * Independent of CONFIG_STDIO_BUFFER_SIZE, which sizes FILE stream
- * buffers and is forced to 0 when CONFIG_NFILE_STREAMS is 0.
+ * Set by CONFIG_ASSERT_INFO_STR_SIZE, independent of CONFIG_STDIO_BUFFER_SIZE,
+ * which sizes FILE stream buffers and is forced to 0 when CONFIG_NFILE_STREAMS
+ * is 0. Configurations that do not define it use 128.
  */
+#ifdef CONFIG_ASSERT_INFO_STR_SIZE
+#define ASSERT_INFO_STR_SIZE CONFIG_ASSERT_INFO_STR_SIZE
+#else
 #define ASSERT_INFO_STR_SIZE 128
+#endif
 
 extern char assert_info_str[ASSERT_INFO_STR_SIZE];
 /****************************************************************************
