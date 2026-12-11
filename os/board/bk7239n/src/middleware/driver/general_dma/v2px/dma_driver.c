@@ -1131,7 +1131,10 @@ bk_err_t dma_memcpy_by_chnl(void *out, const void *in, uint32_t len, dma_id_t cp
 
     dma_wait_to_idle(cpy_chnl);
 
-    bk_dma_init(cpy_chnl, &dma_config);
+    if (bk_dma_init(cpy_chnl, &dma_config) != BK_OK) {
+        GLOBAL_INT_RESTORE();
+        return BK_FAIL;
+    }
     dma_hal_set_transfer_len(&s_dma[dma_num].hal, dma_channel, len);
 #if defined(CONFIG_SPE) && (CONFIG_SPE == 1)
     dma_hal_set_src_sec_attr(&s_dma[dma_num].hal, dma_channel, DMA_ATTR_SEC);
@@ -1140,8 +1143,11 @@ bk_err_t dma_memcpy_by_chnl(void *out, const void *in, uint32_t len, dma_id_t cp
     dma_hal_start_common(&s_dma[dma_num].hal, dma_channel);
     GLOBAL_INT_RESTORE();
 
-//TODO:I think no need to wait copy data finish,just confirm before copy start, the previous one is finish.
-    BK_WHILE(dma_hal_get_enable_status(&s_dma[dma_num].hal, dma_channel));
+    if (dma_wait_to_idle(cpy_chnl) > DMA_MAX_BUSY_TIME) {
+        DMA_LOGE("ch%d copy timeout, stop channel\r\n", dma_channel);
+        dma_hal_stop_common(&s_dma[dma_num].hal, dma_channel);
+        return BK_FAIL;
+    }
 
     return BK_OK;
 

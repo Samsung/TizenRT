@@ -658,13 +658,23 @@ void print_hex_dump(const char *prefix, const void *buf, int len)
 	BK_LOG_RAW("\n");
 }
 
+#define UART_WRITE_BYTE_WAIT_CNT (10000U)
+
 bk_err_t uart_write_byte(uart_id_t id, uint8_t data)
 {
+	uint32_t retry_cnt = 0;
+
 	/* wait for fifo write ready
 	 * optimize it when write very fast
 	 * wait for fifo write ready will waste CPU performance
 	 */
-	BK_WHILE (!uart_hal_is_fifo_write_ready(&s_uart[id].hal, id));
+	while (!uart_hal_is_fifo_write_ready(&s_uart[id].hal, id))
+	{
+		if (++retry_cnt > UART_WRITE_BYTE_WAIT_CNT)
+		{
+			return BK_FAIL;
+		}
+	}
 	uart_hal_write_byte(&s_uart[id].hal, id, data);
 	return BK_OK;
 }
@@ -716,11 +726,12 @@ bk_err_t uart_write_string(uart_id_t id, const char *string)
 	const char *p = string;
 
 	while (*string) {
-		if (*string == '\n') {
-			if (p == string || *(string - 1) != '\r')
-				uart_write_byte(id, '\r'); /* append '\r' */
+		if ((*string == '\n') && (p == string || *(string - 1) != '\r')) {
+			if (uart_write_byte(id, '\r') != BK_OK)
+				return BK_FAIL;
 		}
-		uart_write_byte(id, *string++);
+		if (uart_write_byte(id, *string++) != BK_OK)
+			return BK_FAIL;
 	}
 
 	return BK_OK;
