@@ -186,7 +186,8 @@ void ble_tizenrt_app_handle_io_msg(T_IO_MSG io_msg)
     {
     case IO_MSG_TYPE_BT_STATUS:
         {
-            ble_tizenrt_app_handle_gap_msg(&io_msg);
+            /* When le_gap_msg_info_way(false) is called, gap io msg will be excuted in gap callback instead of here. */
+            // ble_tizenrt_app_handle_gap_msg(&io_msg);
         }
         break;
     case IO_MSG_TYPE_QDECODE:
@@ -655,6 +656,12 @@ T_APP_RESULT ble_tizenrt_app_gap_callback(uint8_t cb_type, void *p_cb_data)
         dbg("GAP_MSG_LE_ADV_UPDATE_PARAM: cause 0x%x \n",
                         p_data->p_le_adv_update_param_rsp->cause);
         break;
+
+    case GAP_MSG_LE_GAP_STATE_MSG:
+        // dbg("GAP_MSG_LE_GAP_STATE_MSG:\n");
+        ble_tizenrt_app_handle_gap_msg((T_IO_MSG *)p_data->p_gap_state_msg);
+        break;
+
     default:
         debug_print("unhandled cb_type 0x%x \n", cb_type);
         break;
