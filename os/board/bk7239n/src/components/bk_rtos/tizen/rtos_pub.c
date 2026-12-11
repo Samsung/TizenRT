@@ -693,6 +693,7 @@ bk_err_t rtos_deinit_oneshot_timer( beken2_timer_t* timer )
     }
 
     wd_delete((WDOG_ID) timer->handle);
+    work_cancel(HPWORK, (FAR struct work_s *)timer->timer_next);
     kmm_free(timer->timer_next);
     timer->timer_next = NULL;
     timer->handle     = NULL;
@@ -881,6 +882,7 @@ bk_err_t rtos_deinit_timer( beken_timer_t* timer )
     }
 
     wd_delete((WDOG_ID) timer->handle);
+    work_cancel(HPWORK, (FAR struct work_s *)timer->timer_next);
     kmm_free(timer->timer_next);
     timer->timer_next = NULL;
     timer->handle     = NULL;

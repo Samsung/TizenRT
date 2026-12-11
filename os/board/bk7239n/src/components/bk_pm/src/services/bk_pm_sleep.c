@@ -552,6 +552,10 @@ static void pm_sleep_cb_push_item(pm_sleep_cb_t cb_arr[], uint8_t *cb_cnt_p, pm_
 
 static void pm_sleep_cb_pop_item(pm_sleep_cb_t cb_arr[], uint8_t *cb_cnt_p, uint8_t item_ind)
 {
+	if (item_ind >= *cb_cnt_p) {
+		return;
+	}
+
 	uint8_t tail_ind = (*cb_cnt_p) - 1;
 
 	cb_arr[item_ind].id        = cb_arr[tail_ind].id;
@@ -595,7 +599,7 @@ bk_err_t bk_pm_sleep_register_cb(pm_sleep_mode_e sleep_mode, pm_dev_id_e dev_id,
 		{
 			pm_sleep_cb_t cb_item = {dev_id, *enter_config};
 			// use exit_config to indicate the execution priority when entering sleep
-			if ((enter_config->cb != NULL) && (exit_config != NULL) && ((pm_cb_priority_e)exit_config->args < PM_CB_PRIORITY_MAX))
+			if ((enter_config->cb != NULL) && (exit_config != NULL) && ((pm_cb_priority_e)exit_config->args < PM_CB_PRIORITY_2))
 			{
 				pm_sleep_cb_push_item(s_pm_deepsleep_enter_cb_conf, &s_pm_deepsleep_enter_cb_cnt[(pm_cb_priority_e)exit_config->args], cb_item);
 			}

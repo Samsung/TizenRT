@@ -49,8 +49,9 @@ void hal_calib_apply(void);
 #define adc_hal_set_steady_ctrl(hal, value)
 #define adc_hal_set_sample_rate(hal, rate)
 #define adc_hal_set_adc_filter(hal, filter)
-#define adc_hal_is_analog_channel(hal, id)   true
-#define adc_hal_is_valid_channel(hal, id)    true
+#define adc_hal_is_analog_channel(hal, id)     adc_ll_is_analog_channel((hal)->hw, (id))
+#define adc_hal_is_valid_channel(hal, id)    (adc_ll_is_analog_channel((hal)->hw, (id)) ||\
+				adc_ll_is_digital_channel((hal)->hw, (id)))
 #else // CONFIG_SARADC_V1P2
 #define adc_hal_set_sleep_mode(hal)		adc_ll_set_sleep_mode((hal)->hw)
 #define adc_hal_set_single_step_mode(hal)	adc_ll_set_single_step_mode((hal)->hw)
