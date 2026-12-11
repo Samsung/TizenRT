@@ -502,32 +502,6 @@ int armino_hal_be_der_ecdsa_public_key(hal_key_type mode, uint8_t *key, hal_data
     return HAL_SUCCESS;
 }
 
-static int armino_hal_get_der_length(uint32_t *len, unsigned char *data, int *bytes_consumed)
-{
-    uint8_t len_byte = data[0];
-
-    if (len_byte & 0x80) {
-        int len_bytes = len_byte & 0x7F;
-
-        if (len_bytes == 0 || len_bytes > 2) {
-            return HAL_NOT_SUPPORTED;
-        }
-
-        if (len_bytes == 1) {
-            *len = data[1];
-            *bytes_consumed = 2;
-        } else {
-            *len = (data[1] << 8) | data[2];
-            *bytes_consumed = 3;
-        }
-    } else {
-        *len = len_byte;
-        *bytes_consumed = 1;
-    }
-
-    return HAL_SUCCESS;
-}
-
 static int armino_hal_get_der_length_safe(size_t *len, const uint8_t *data, size_t data_len, size_t *bytes_consumed)
 {
     if (len == NULL || data == NULL || bytes_consumed == NULL || data_len == 0) {
@@ -699,47 +673,66 @@ static int armino_hal_ecdsa_der_to_raw(const uint8_t *der_sig, size_t der_sig_le
 int armino_hal_der_ecdsa_private_key(hal_data *key, hal_data *prikey)
 {
     HWRAP_ENTER;
-    if ((key == NULL || key->data == NULL || prikey == NULL || prikey->data == NULL)) {
+    if ((key == NULL || key->data == NULL || key->data_len == 0 || prikey == NULL || prikey->data == NULL)) {
         return HAL_INVALID_ARGS;
     }
 
     unsigned char *current_pos = key->data;
-    uint32_t tag_len = 0;
-    int len_bytes = 0;
+    size_t remain = key->data_len;
+    size_t tag_len = 0;
+    size_t len_bytes = 0;
     int ret;
 
-    if (*current_pos != 0x30)
+    /* outer SEQUENCE */
+    if (remain < 1 || *current_pos != 0x30)
         return HAL_INVALID_ARGS;
 
     current_pos += 1;
-    ret = armino_hal_get_der_length(&tag_len, current_pos, &len_bytes);
-    if(ret != HAL_SUCCESS){
+    remain -= 1;
+    ret = armino_hal_get_der_length_safe(&tag_len, current_pos, remain, &len_bytes);
+    if (ret != HAL_SUCCESS) {
         return ret;
     }
+    if (tag_len > remain - len_bytes)
+        return HAL_INVALID_ARGS;
     current_pos += len_bytes;
+    remain -= len_bytes;
 
-    if (*current_pos != 0x02)
+    /* INTEGER version */
+    if (remain < 1 || *current_pos != 0x02)
         return HAL_INVALID_ARGS;
 
     current_pos += 1;
-    ret = armino_hal_get_der_length(&tag_len, current_pos, &len_bytes);
-    if(ret != HAL_SUCCESS){
+    remain -= 1;
+    ret = armino_hal_get_der_length_safe(&tag_len, current_pos, remain, &len_bytes);
+    if (ret != HAL_SUCCESS) {
         return ret;
     }
+    if (tag_len > remain - len_bytes)
+        return HAL_INVALID_ARGS;
     current_pos += len_bytes + tag_len;
+    remain -= len_bytes + tag_len;
 
-    if (*current_pos != 0x04)
+    /* OCTET STRING privateKey */
+    if (remain < 1 || *current_pos != 0x04)
         return HAL_INVALID_ARGS;
 
     current_pos += 1;
-    ret = armino_hal_get_der_length(&tag_len, current_pos, &len_bytes);
-    if(ret != HAL_SUCCESS){
+    remain -= 1;
+    ret = armino_hal_get_der_length_safe(&tag_len, current_pos, remain, &len_bytes);
+    if (ret != HAL_SUCCESS) {
         return ret;
     }
+    if (tag_len > remain - len_bytes)
+        return HAL_INVALID_ARGS;
     current_pos += len_bytes;
+    remain -= len_bytes;
+
+    if (tag_len > HAL_MAX_ECP_KEY_SIZE)
+        return HAL_INVALID_ARGS;
 
     memcpy(prikey->data, current_pos, tag_len);
-    prikey->data_len = tag_len;
+    prikey->data_len = (uint32_t)tag_len;
 
     return HAL_SUCCESS;
 }
@@ -747,65 +740,79 @@ int armino_hal_der_ecdsa_private_key(hal_data *key, hal_data *prikey)
 int armino_hal_der_ecdsa_public_key(hal_data *key, hal_data *pubkey)
 {
     HWRAP_ENTER;
-    if ((key == NULL || key->data == NULL || pubkey == NULL || pubkey->data == NULL || pubkey->priv == NULL)) {
+    if ((key == NULL || key->data == NULL || key->data_len == 0 || pubkey == NULL ||
+         pubkey->data == NULL || pubkey->priv == NULL)) {
         return HAL_INVALID_ARGS;
     }
 
     unsigned char *current_pos = key->data;
-    uint32_t tag_len = 0;
-    int len_bytes = 0;
+    size_t remain = key->data_len;
+    size_t tag_len = 0;
+    size_t len_bytes = 0;
     int ret;
 
-    if (*current_pos != 0x30)
+    /* outer SEQUENCE */
+    if (remain < 1 || *current_pos != 0x30)
         return HAL_INVALID_ARGS;
 
     current_pos += 1;
-    ret = armino_hal_get_der_length(&tag_len, current_pos, &len_bytes);
-    if(ret != HAL_SUCCESS){
+    remain -= 1;
+    ret = armino_hal_get_der_length_safe(&tag_len, current_pos, remain, &len_bytes);
+    if (ret != HAL_SUCCESS) {
         return ret;
     }
+    if (tag_len > remain - len_bytes)
+        return HAL_INVALID_ARGS;
     current_pos += len_bytes;
+    remain -= len_bytes;
 
-    if (*current_pos != 0x30)
+    /* AlgorithmIdentifier SEQUENCE */
+    if (remain < 1 || *current_pos != 0x30)
         return HAL_INVALID_ARGS;
 
     current_pos += 1;
-    ret = armino_hal_get_der_length(&tag_len, current_pos, &len_bytes);
-    if(ret != HAL_SUCCESS){
+    remain -= 1;
+    ret = armino_hal_get_der_length_safe(&tag_len, current_pos, remain, &len_bytes);
+    if (ret != HAL_SUCCESS) {
         return ret;
     }
+    if (tag_len > remain - len_bytes)
+        return HAL_INVALID_ARGS;
     current_pos += len_bytes + tag_len;
+    remain -= len_bytes + tag_len;
 
-    if (*current_pos != 0x03)
+    /* BIT STRING */
+    if (remain < 1 || *current_pos != 0x03)
         return HAL_INVALID_ARGS;
 
     current_pos += 1;
-    ret = armino_hal_get_der_length(&tag_len, current_pos, &len_bytes);
-    if(ret != HAL_SUCCESS){
+    remain -= 1;
+    ret = armino_hal_get_der_length_safe(&tag_len, current_pos, remain, &len_bytes);
+    if (ret != HAL_SUCCESS) {
         return ret;
     }
+    if (tag_len > remain - len_bytes || tag_len < 2)
+        return HAL_INVALID_ARGS;
     current_pos += len_bytes;
+    remain -= len_bytes;
 
-    if (*current_pos != 0x00) {
+    if (remain < 2 || current_pos[0] != 0x00 || current_pos[1] != 0x04)
         return HAL_INVALID_ARGS;
-    }
-    current_pos += 1;
 
-    if (*current_pos != 0x04) {
-        return HAL_INVALID_ARGS;
-    }
-    current_pos += 1;
-
+    current_pos += 2;
+    remain -= 2;
     tag_len -= 2;
 
-    if (tag_len & 1) {
+    if (tag_len & 1)
         return HAL_INVALID_ARGS;
-    }
 
-    memcpy(pubkey->data, current_pos, tag_len/2);
-    pubkey->data_len = tag_len/2;
-    memcpy(pubkey->priv, current_pos + tag_len/2, tag_len/2);
-    pubkey->priv_len = tag_len/2;
+    if (tag_len / 2 > HAL_MAX_ECP_KEY_SIZE)
+        return HAL_INVALID_ARGS;
+
+    memcpy(pubkey->data, current_pos, tag_len / 2);
+    pubkey->data_len = (uint32_t)(tag_len / 2);
+    memcpy(pubkey->priv, current_pos + tag_len / 2, tag_len / 2);
+    pubkey->priv_len = (uint32_t)(tag_len / 2);
 
     return HAL_SUCCESS;
 }
@@ -1051,6 +1058,10 @@ int armino_hal_set_key(hal_key_type mode, uint32_t key_idx, hal_data *key, hal_d
         case HAL_KEY_HMAC_SHA256:
         case HAL_KEY_HMAC_SHA384:
         case HAL_KEY_HMAC_SHA512:
+            if (key == NULL || key->data == NULL) {
+                psa_reset_key_attributes(&attributes);
+                return HAL_INVALID_ARGS;
+            }
             psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
             psa_set_key_bits(&attributes, key->data_len*8);
             psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE | PSA_KEY_USAGE_VERIFY_MESSAGE);
@@ -1073,6 +1084,10 @@ int armino_hal_set_key(hal_key_type mode, uint32_t key_idx, hal_data *key, hal_d
         case HAL_KEY_DH_1024:
         case HAL_KEY_DH_2048:
         case HAL_KEY_DH_4096:
+            if (key == NULL || key->data == NULL) {
+                psa_reset_key_attributes(&attributes);
+                return HAL_INVALID_ARGS;
+            }
             psa_set_key_type(&attributes, PSA_KEY_TYPE_DH_PUBLIC_KEY(PSA_DH_FAMILY_RFC7919));
             psa_set_key_bits(&attributes, (mode == HAL_KEY_DH_1024) ? 1024 : (mode == HAL_KEY_DH_2048) ? 2048 : 4096);
             psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_DERIVE);
@@ -1122,6 +1137,9 @@ int armino_hal_get_key(hal_key_type mode, uint32_t key_idx, hal_data *key)
                 sedbg("Failed to read key: %d\n", ret);
                 return ret;
             }
+            if (key->priv == NULL) {
+                return HAL_INVALID_ARGS;
+            }
             memcpy(key->data, &pub_key[0], pub_key_len/2);
             key->data_len = pub_key_len/2;
             memcpy(key->priv, &pub_key[pub_key_len/2], pub_key_len/2);
@@ -1160,6 +1178,9 @@ int armino_hal_get_key(hal_key_type mode, uint32_t key_idx, hal_data *key)
         case HAL_KEY_ECC_SEC_P256R1:
         case HAL_KEY_ECC_SEC_P384R1:
         case HAL_KEY_ECC_SEC_P512R1:
+            if (key->priv == NULL) {
+                return HAL_INVALID_ARGS;
+            }
             // Export the public key
             status = psa_export_public_key(key_id, pub_key, HAL_MAX_ECP_KEY_SIZE, &pub_key_len);
             if (status != PSA_SUCCESS) {
@@ -2134,7 +2155,10 @@ int armino_hal_dh_generate_param(uint32_t dh_idx, hal_dh_data *dh_param)
 int armino_hal_dh_compute_shared_secret(hal_dh_data *dh_param, uint32_t dh_idx, hal_data *shared_secret)
 {
     HWRAP_ENTER;
-    if (dh_param == NULL || dh_param->pubkey == NULL||dh_param->pubkey->data == NULL || shared_secret == NULL || shared_secret->data == NULL) {
+    if (dh_param == NULL || dh_param->pubkey == NULL || dh_param->pubkey->data == NULL ||
+        dh_param->G == NULL || dh_param->G->data == NULL ||
+        dh_param->P == NULL || dh_param->P->data == NULL ||
+        shared_secret == NULL || shared_secret->data == NULL) {
         return HAL_INVALID_ARGS;
     }
 
@@ -2171,6 +2195,9 @@ int armino_hal_dh_compute_shared_secret(hal_dh_data *dh_param, uint32_t dh_idx, 
     }
 
     pub_key_len = shared_secret->data_len;
+    if (dh_param->pubkey->data_len > pub_key_len) {
+        return HAL_INVALID_ARGS;
+    }
     pub_key = (uint8_t *)kmm_malloc(pub_key_len);
     if (pub_key == NULL) {
         return HAL_NOT_ENOUGH_MEMORY;
