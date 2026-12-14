@@ -4747,7 +4747,11 @@ static inline int smart_freesector(FAR struct smart_struct_s *dev, unsigned long
 
 	/* Check if the logical sector is within bounds. */
 
-	if ((logicalsector > 2) && (logicalsector < dev->totalsectors)) {
+	if (logicalsector >= dev->totalsectors) {
+		return -EINVAL;
+	}
+
+	if (logicalsector > 2) {
 		/* Validate the sector is actually allocated. */
 
 #ifndef CONFIG_MTD_SMART_MINIMIZE_RAM
