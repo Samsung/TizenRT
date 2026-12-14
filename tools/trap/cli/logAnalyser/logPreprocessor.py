@@ -24,6 +24,7 @@ from __future__ import print_function
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import re
 
 import logAnalyser.logUtils as logUtils
 
@@ -46,7 +47,9 @@ def find_number_of_binaries(parser):
             if not marker or not size_marker or '[' not in label:
                 continue
             try:
-                start, length = int(address, 16), int(size)
+                start = int(address, 16)
+                # Some captures split the decimal length with a serial padding block.
+                length = int(re.sub(r'(?<=\d) {154,157}(?=\d)', '', size))
             except ValueError:
                 continue
             if start < 0 or length <= 0 or start + length > 0x100000000:
@@ -69,7 +72,8 @@ def preprocessed_log(parser):
     original = parser.log_file
     with TemporaryDirectory() as directory:
         cleaned = Path(directory) / 'assert.log'
-        with open(original, errors='replace') as source, cleaned.open('w') as output:
+        # Escape undecodable bytes even on code pages that cannot encode U+FFFD.
+        with open(original, errors='backslashreplace') as source, cleaned.open('w') as output:
             for line in source:
                 if line.startswith(('|', '[')):
                     separator = '|' if line[0] == '|' else ']'
@@ -81,10 +85,82 @@ def preprocessed_log(parser):
                             # aligned NAME column of the task list) and must survive.
                             rest = rest[1:]
                         line = rest
-                output.write(line)
+                output.write(strip_padding_corruption(line))
         parser.log_file = str(cleaned)
         try:
-            find_number_of_binaries(parser)
             yield
         finally:
             parser.log_file = original
+
+
+# Affected serial captures insert 157 spaces after column 80. Preserve
+# adjacent spaces and the variable-width padding before the first task name.
+_SERIAL_COLUMN = 80
+_SERIAL_PADDING = ' ' * 157
+
+
+def strip_padding_corruption(line):
+    if line.startswith(_SERIAL_PADDING, _SERIAL_COLUMN) and line[:_SERIAL_COLUMN].strip():
+        return line[:_SERIAL_COLUMN] + line[_SERIAL_COLUMN + len(_SERIAL_PADDING):]
+    return line
+
+
+def crash_boundaries(lines):
+    """Return offsets of subsequent crashes and a lower bound on the dump count."""
+    starts = []
+    assertions = task_lists = 0
+    seen_banner = seen_body = False
+    for index, line in enumerate(lines):
+        heading = line.strip()
+        if heading == 'List of all tasks in the system':
+            task_lists += 1
+            seen_body = True
+            continue
+
+        if heading == logUtils.assertion_details.strip():
+            if not index or lines[index - 1].strip() != logUtils.partition_string:
+                continue
+            # A bannerless assertion can precede the first intact banner.
+            if seen_banner or seen_body:
+                starts.append(index - 1)
+            seen_banner = True
+            seen_body = False
+        elif logUtils.assertion_line.match(line):
+            assertions += 1
+            # The first assertion belongs to its banner. A second assertion
+            # without an intervening banner starts another crash.
+            if seen_body:
+                separator = index and lines[index - 1].strip() == logUtils.partition_string
+                starts.append(index - 1 if separator else index)
+            seen_body = True
+
+    return starts, max(assertions, task_lists)
+
+
+@contextmanager
+def crash_sections(parser):
+    """Keep the preamble with crash #1 and each dump's trailing data with that crash."""
+    original = parser.log_file
+    with open(original, errors='replace') as source:
+        lines = source.readlines()
+    chunk_starts, dumps = crash_boundaries(lines)
+    count = len(chunk_starts) + 1
+    if dumps > count:
+        print('Warning: %d crash dumps found but only %d crash sections;'
+              ' dumps may have merged' % (dumps, count))
+    if chunk_starts:
+        with TemporaryDirectory() as directory:
+            bounds = [0] + chunk_starts + [len(lines)]
+            sections = []
+            for number, (begin, end) in enumerate(zip(bounds, bounds[1:]), 1):
+                section = Path(directory) / ('crash_%d.log' % number)
+                with section.open('w') as output:
+                    output.writelines(lines[begin:end])
+                sections.append(str(section))
+            parser.log_file = sections[0]
+            try:
+                yield sections
+            finally:
+                parser.log_file = original
+    else:
+        yield [original]

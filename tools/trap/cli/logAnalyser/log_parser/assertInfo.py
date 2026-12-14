@@ -50,11 +50,9 @@ def check_IRQ_assertion(parser):
         for line in searchfile:
             # Print the interrupt data during crash (if crashed during interrupt context)
             if 'IRQ num:' in line:
-                word = line.split(' ')
-                # Last word[-1] contains the interrupt number
-                irq_num = word[-1]
-                print('\n\t- Interrupt number\t\t\t:',irq_num)
-            if 'Code asserted in IRQ state!' in line:
+                irq_num = line.rsplit(':', 1)[-1].strip()
+                print('\n\t- Interrupt number\t\t\t:', irq_num)
+            if 'Code asserted in IRQ state!' in line or 'Code asserted in nested IRQ state!' in line:
                 is_interrupt_mode = 1
                 # It displays the interrupt handler information corresponding to the Interrupt
                 print("\n5. Assertion Data during interrupt mode:\n")
@@ -92,14 +90,13 @@ def print_code_address(parser, value):
     except ValueError:
         return
     symbol = logUtils.resolve_address(parser, address)
-    if symbol:
-        print('\t  {:#x}\t{}'.format(address, symbol.function or '??'))
+    print('\t  {:#x}\t{}'.format(address, symbol.function if symbol and symbol.function else '??'))
 
 
 def print_current_task(parser):
     with open(parser.log_file) as source:
         for line in logUtils.section_lines(source, (logUtils.stack_details.strip(),)):
-            if ' sp:' in line:
+            if ' sp:' in line.lower():
                 print("\n\t- Current stack pointer:\t\t", line.rsplit(':', 1)[-1].strip())
         source.seek(0)
         for line in source:

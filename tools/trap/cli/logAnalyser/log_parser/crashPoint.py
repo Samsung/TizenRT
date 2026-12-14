@@ -26,6 +26,9 @@ import logAnalyser.logUtils as logUtils
 import utils
 
 
+_ASSERT_PC = re.compile(r'Assert location \(PC\)\s*:\s*(?:0x)?([0-9a-fA-F]+)\s*$')
+
+
 def extract_crash_info(parser):
     pc = lr = assert_pc = None
     assertion = ''
@@ -33,9 +36,21 @@ def extract_crash_info(parser):
         for line in logUtils.section_lines(source, (logUtils.assertion_details.strip(),)):
             if 'Assertion failed' in line:
                 assertion = line.strip()
-            match = re.search(r'Assert location \(PC\)\s*:\s*(?:0x)?([0-9a-fA-F]+)\s*$', line)
+            match = _ASSERT_PC.search(line)
             if match:
                 assert_pc = int(match.group(1), 16)
+
+        # Match the same bannerless assertions used to split the capture.
+        if not assertion:
+            source.seek(0)
+            for line in source:
+                if logUtils.assertion_line.match(line):
+                    assertion = line.strip()
+                match = _ASSERT_PC.search(line)
+                if match:
+                    assert_pc = int(match.group(1), 16)
+                if assertion and assert_pc is not None:
+                    break
 
         source.seek(0)
         for line in logUtils.section_lines(source, logUtils.register_headings, before_saved_tasks=True):

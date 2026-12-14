@@ -28,6 +28,8 @@ import utils
 
 # strings used for log analysis
 assertion_details = "Assertion details\n"
+# ARMv8-M prefixes the assertion with the emitting function. ARMv7-A prints it directly.
+assertion_line = re.compile(r'^\s*(?:(?:print_assert_detail|up_assert):\s*)?Assertion failed\b')
 stack_details = "Asserted task's stack details\n"
 register_headings = ("Task register dump",)
 all_tasks_heading = "All tasks: register and stack dump"
@@ -47,7 +49,7 @@ def section_lines(source, headings, before_saved_tasks=False):
         # A watchdog may print another task's registers before it raises the assertion.
         start = source.tell()
         for line in source:
-            if line.strip() == assertion_details.strip():
+            if line.strip() == assertion_details.strip() or assertion_line.match(line):
                 break
         else:
             source.seek(start)
