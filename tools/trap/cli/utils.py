@@ -20,6 +20,7 @@
 # Description: It act as utility for dumpParser and logParser module
 
 from __future__ import print_function
+import os
 import subprocess
 from bisect import bisect_right
 from collections import namedtuple
@@ -31,6 +32,8 @@ code_tables = {}
 
 def setup_symbol_table(map_file):
 	"""Load the existing three-column system map used by RAM dump analysis."""
+	if not os.path.exists(map_file):
+		return
 	with open(map_file) as source:
 		symbols = []
 		for line in source:
@@ -40,13 +43,12 @@ def setup_symbol_table(map_file):
 	ksymbol_lookup_table[:] = symbols
 
 
-def load_log_symbols(elf, index):
+def _read_log_symbols(elf, kernel):
 	"""Keep executable symbols separate from data with overlapping ELF offsets."""
 	result = subprocess.run(['nm', '--defined-only', '-n', '-S', '-C', elf],
 							stdout=subprocess.PIPE, check=True, text=True, errors='replace')
 	code = []
-	if index == 0:
-		ksymbol_lookup_table.clear()
+	kernel_symbols = []
 	for line in result.stdout.splitlines():
 		fields = line.split(None, 2)
 		if len(fields) != 3:
@@ -60,13 +62,26 @@ def load_log_symbols(elf, index):
 		if name.startswith('$'):
 			continue
 		start = int(start, 16)
-		if index == 0:
-			ksymbol_lookup_table.append((start, name))
+		if kernel:
+			kernel_symbols.append((start, name))
 		if kind in ('T', 't', 'W', 'w'):
 			code.append(CodeSymbol(start, size, name))
 	# At the same address prefer a sized function over a linker label.
 	code.sort()
-	code_tables[index] = ([symbol.start for symbol in code], code)
+	return kernel_symbols, ([symbol.start for symbol in code], code)
+
+
+def load_log_symbols(elf, index, cache=None):
+	"""Bind a per-capture ELF table to the binary index in the current crash."""
+	key = (elf, index == 0)
+	if cache is not None and key in cache:
+		symbols, code_tables[index] = cache[key]
+	else:
+		symbols, code_tables[index] = _read_log_symbols(*key)
+		if cache is not None:
+			cache[key] = symbols, code_tables[index]
+	if index == 0:
+		ksymbol_lookup_table[:] = symbols
 
 
 def code_symbol(index, address):

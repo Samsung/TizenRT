@@ -45,6 +45,7 @@ class logParser:
 		self.g_etext_app = []
 		self.app_name = []
 		self.app_elfs = []
+		self.symbol_cache = {}  # Raw ELF tables can be shared across crashes in this capture.
 		self.source_lines = {}
 		self.read_all_elf = False
 		self.crash_type_assert = False
@@ -92,33 +93,31 @@ class logParser:
 
 		with open(self.log_file) as source:
 			corruption = False
-			checked = False
+			checks = completed = 0
 			for line in source:
-				if 'Heap corruption detected' in line:
+				if heapNode.HEAP_HEADING.fullmatch(line.strip()):
+					checks += 1
+				elif any(marker in line for marker in heapNode.CORRUPTION_MARKERS):
 					corruption = True
 				elif 'No heap corruption detected' in line:
-					checked = True
+					completed += 1
 			if corruption:
 				print('\t!!!! HEAP CORRUPTION DETECTED !!!!\n')
-			elif checked:
+			elif checks and completed == checks:
 				print('\t!!!! NO HEAP CORRUPTION DETECTED !!!!\n')
 
 			source.seek(0)
-			for line in source:
-				if 'Checking kernel heap for corruption' in line:
-					heap = 'kernel'
-				elif 'Checking app heap for corruption' in line:
-					heap = 'application'
-				else:
-					continue
+			for heap, rows in heapNode.heap_sections(source):
 				print('Checking {} heap for corruption'.format(heap))
-				next(source, '')  # Opening separator
-				first = next(source, '')
+				first = next(rows, '')
+				if first.strip().startswith('mm_holder:'):
+					print(first.strip())
+					first = next(rows, '')
 				if 'Heap start =' not in first:
 					print('Heap region information unavailable.')
 					continue
 				try:
-					heapNode.parseCorruptHeapInfo(first, source, self)
+					heapNode.parseCorruptHeapInfo(first, rows, self)
 				except (StopIteration, ValueError, IndexError):
 					print('Incomplete heap node information.')
 
@@ -150,7 +149,7 @@ class logParser:
 		utils.code_tables.clear()
 		self.source_lines.clear()
 		if self.elf:
-			utils.load_log_symbols(self.elf, 0)
+			utils.load_log_symbols(self.elf, 0, self.symbol_cache)
 		else:
 			utils.ksymbol_lookup_table.clear()
 
@@ -170,7 +169,7 @@ class logParser:
 		for index, elf in enumerate(self.app_elfs, 1):
 			if elf:
 				try:
-					utils.load_log_symbols(elf, index)
+					utils.load_log_symbols(elf, index, self.symbol_cache)
 				except (OSError, subprocess.CalledProcessError) as error:
 					print("Warning: Cannot load application symbols from {}: {}".format(elf, error))
 					self.app_elfs[index - 1] = None

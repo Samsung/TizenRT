@@ -26,7 +26,7 @@ import sys
 from getopt import GetoptError, getopt as GetOpt
 from dumpParser import dumpParser
 from logAnalyser.log_parser.logParser import logParser
-from logAnalyser.logPreprocessor import preprocessed_log
+from logAnalyser.logPreprocessor import preprocessed_log, crash_sections, find_number_of_binaries
 
 # Global variables
 # Variable to check if board has kernel text in RAM region
@@ -242,9 +242,17 @@ def main():
 			# Instance for assert log Parsing
 			lparser = logParser(elf = elf, log_file = log_file, bin_path = BIN_PATH, config_path = CONFIG_PATH, xip_enabled = xip_enabled, have_ram_kernel_text =have_ram_kernel_text)
 
-			with preprocessed_log(lparser):
-				print_trap_output_header(lparser, log_file)
-				lparser.parse_log()
+			with preprocessed_log(lparser), crash_sections(lparser) as sections:
+				for number, section in enumerate(sections, 1):
+					if len(sections) > 1:
+						print('\n' + '#' * 59)
+						print('Crash #%d' % number)
+						print('#' * 59)
+					lparser.log_file = section
+					# Applications and load addresses may change after each reboot.
+					find_number_of_binaries(lparser)
+					print_trap_output_header(lparser, log_file)
+					lparser.parse_log()
 
 		elif arch_family_v7r:
 			# Calling the Constructor with the initial set of arguments
