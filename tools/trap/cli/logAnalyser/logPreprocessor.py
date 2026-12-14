@@ -21,135 +21,146 @@
 # format validation and binary discovery
 
 from __future__ import print_function
-import os
-import sys
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import re
+
 import logAnalyser.logUtils as logUtils
-from array import *
-
-# Global variables
-assertion_details = logUtils.assertion_details
-BIN_ADDR_FXN = logUtils.BIN_ADDR_FXN
 
 
-partition_string = logUtils.partition_string
+def find_number_of_binaries(parser):
+    root = Path(parser.bin_path).resolve()
+    debug_files = {}
+    for path in sorted(root.glob('*_dbg')):
+        target = path.resolve()
+        if target.parent == root and target.is_file():
+            debug_files[path.name[:-4]] = str(target)
 
-
-# Function to format logs and delete the timestamp (supported formats-|xxxxxxxxx| and [xxxxxxxxx]) if it consists of timestamp at the start of each log line
-def format_log_file(log_file):
-
-    current_line = ""  # Initialize current_line
-
-    # Delete unwanted logs (if any) and timestamp at the start of each line
-    with open(log_file, "r") as f:
-        data = f.readlines()
-    with open(log_file, "w") as f:
-        data = iter(data)
-        for line in data:
-            delete_idx = 0
-            # Timestamp present if line starts with '|'
-            if line[0] == '|' or line[0] == '[':
-                for idx in range(1, len(line)):
-                    if '|' == line[idx] or ']' == line[idx]:
-                        delete_idx = idx + 1
-                        break
-            if line[delete_idx] == ' ':	# Check for trailing white spaces
-                delete_idx = delete_idx + 1
-            line = line[delete_idx:]
-            f.write(line)
-
-    # Check for invalid format after above formatting
-    with open(log_file, "r") as f:
-        data = f.readlines()
-        data = iter(data)
-        for line in data:
-            if partition_string in line:
-                line = next(data)
-                current_line = line
-                line = next(data)
+    parser.app_name = []
+    parser.g_stext_app = []
+    parser.g_etext_app = []
+    with open(parser.log_file) as source:
+        for row in logUtils.section_lines(source, (logUtils.BIN_ADDR_FXN.strip(),)):
+            label, marker, limits = row.partition('] Text Addr : ')
+            address, size_marker, size = limits.partition(', Text Size : ')
+            if not marker or not size_marker or '[' not in label:
                 continue
-            if 'Assertion failed at file:' in line and current_line == assertion_details:
-                word = line.split()
-                if word[1] != 'Assertion':
-                    for idx in range(0, len(line)):
-                        if 'A' == line[idx]:
-                            delete_idx = idx
-                            break
-                    correctFormatString = line[delete_idx:]
-                    print ("\n\t- Below log format is not supported in TRAP")
-                    print ('\t\t-{0}\t- Instead, supported log format in TRAP is as follows:'.format(line))
-                    print ("\t\t-{0} {1}\n\tKindly modify the log file as per accepted format.\n".format(word[word.index('Assertion')-1], correctFormatString))
-                    sys.exit(1)
-
-# Function to get the number of application binaries, names, text address and sizes
-def find_number_of_binaries(lparser):
-
-    current_line = ""
-    # Parse the contents based on tokens in log file.
-    with open(lparser.log_file) as searchfile:
-        for line in searchfile:
-            if partition_string in line:
-                line = next(searchfile)
-                current_line = line
-                line = next(searchfile)
+            try:
+                start = int(address, 16)
+                # Some captures split the decimal length with a serial padding block.
+                length = int(re.sub(r'(?<=\d) {154,157}(?=\d)', '', size))
+            except ValueError:
                 continue
-            # Get the number of applications loaded
-            if BIN_ADDR_FXN == current_line:
-                lparser.g_app_idx = lparser.g_app_idx + 1
-
-    app_idx = 0
-    lparser.g_stext_app = array('i', range(0, lparser.g_app_idx))
-    lparser.g_etext_app = array('i', range(0, lparser.g_app_idx))
-    with open(lparser.log_file) as searchfile:
-        for line in searchfile:
-            if partition_string in line:
-                line = next(searchfile)
-                current_line = line
-                line = next(searchfile)
+            if start < 0 or length <= 0 or start + length > 0x100000000:
                 continue
-            # Read the app text address and size
-            if BIN_ADDR_FXN == current_line:
-                word = line.split(':')
-                t = word[2].split(',') # word[2] is the App Start Text address
-                w = word[1].split(' ')
-                # w[1] denotes string '[<app_name>]'
-                start_idx = int(w[1].find('[')) + 1
-                end_idx = int(w[1].find(']'))
-                lparser.app_name.append(w[1][start_idx:end_idx])
-                lparser.g_stext_app[app_idx] = int(t[0], 16)
-                lparser.g_etext_app[app_idx] = lparser.g_stext_app[app_idx] + int(word[3], 10) # word[3] is text_size
-                app_idx = app_idx + 1
+            parser.app_name.append(label.rsplit('[', 1)[1])
+            parser.g_stext_app.append(start)
+            parser.g_etext_app.append(start + length)
 
-    if app_idx == 0:
-        app_count = 0
-        app_names = []
+    parser.read_all_elf = not parser.app_name and bool(debug_files)
+    if parser.read_all_elf:
+        parser.app_name = list(debug_files)
+    # Log labels are display names. Only use paths discovered inside the binary directory.
+    parser.app_elfs = [debug_files.get(name) for name in parser.app_name]
+    parser.g_app_idx = len(parser.app_name)
 
-        debug_files = [
-            f for f in os.listdir(lparser.bin_path)
-            if f.endswith("_dbg") and os.path.isfile(os.path.join(lparser.bin_path, f))
-        ]
 
-        for f in debug_files:
-            app_names.append(f.split("_")[0])
-            lparser.app_name.append(app_names[app_count])
-            app_count = app_count + 1
+@contextmanager
+def preprocessed_log(parser):
+    """Strip serial timestamps on a private copy, preserving the captured evidence."""
+    original = parser.log_file
+    with TemporaryDirectory() as directory:
+        cleaned = Path(directory) / 'assert.log'
+        # Escape undecodable bytes even on code pages that cannot encode U+FFFD.
+        with open(original, errors='backslashreplace') as source, cleaned.open('w') as output:
+            for line in source:
+                if line.startswith(('|', '[')):
+                    separator = '|' if line[0] == '|' else ']'
+                    _, end, rest = line[1:].partition(separator)
+                    if end and not rest.startswith(' Text Addr : '):
+                        if rest.startswith(' '):
+                            # Remove only the single space after the timestamp; any
+                            # further indentation is column padding (e.g. the right
+                            # aligned NAME column of the task list) and must survive.
+                            rest = rest[1:]
+                        line = rest
+                output.write(strip_padding_corruption(line))
+        parser.log_file = str(cleaned)
+        try:
+            yield
+        finally:
+            parser.log_file = original
 
-        if app_count > 0:
-            lparser.read_all_elf = True
-            lparser.g_app_idx = app_count
-            lparser.g_stext_app = array('i', range(0, lparser.g_app_idx))
-            lparser.g_etext_app = array('i', range(0, lparser.g_app_idx))
 
-            for app_idx in range(app_count):
-                #setting start and end address with minimum and maximum possible values for now when address is not available
-                lparser.g_stext_app[app_idx] = int("0x00000000", 16)
-                lparser.g_etext_app[app_idx] = int("0x77777777", 16)
-        else:
-            print("\nNo debug files found for common and app binaries\n")
-    
-def preprocessLogFile(lparser):
-    # Format log file if timestamp is present at the start of each line
-	format_log_file(lparser.log_file)
+# Affected serial captures insert 157 spaces after column 80. Preserve
+# adjacent spaces and the variable-width padding before the first task name.
+_SERIAL_COLUMN = 80
+_SERIAL_PADDING = ' ' * 157
 
-    # Get the number of application binaries, names, text address and sizes
-	find_number_of_binaries(lparser)
-    
+
+def strip_padding_corruption(line):
+    if line.startswith(_SERIAL_PADDING, _SERIAL_COLUMN) and line[:_SERIAL_COLUMN].strip():
+        return line[:_SERIAL_COLUMN] + line[_SERIAL_COLUMN + len(_SERIAL_PADDING):]
+    return line
+
+
+def crash_boundaries(lines):
+    """Return offsets of subsequent crashes and a lower bound on the dump count."""
+    starts = []
+    assertions = task_lists = 0
+    seen_banner = seen_body = False
+    for index, line in enumerate(lines):
+        heading = line.strip()
+        if heading == 'List of all tasks in the system':
+            task_lists += 1
+            seen_body = True
+            continue
+
+        if heading == logUtils.assertion_details.strip():
+            if not index or lines[index - 1].strip() != logUtils.partition_string:
+                continue
+            # A bannerless assertion can precede the first intact banner.
+            if seen_banner or seen_body:
+                starts.append(index - 1)
+            seen_banner = True
+            seen_body = False
+        elif logUtils.assertion_line.match(line):
+            assertions += 1
+            # The first assertion belongs to its banner. A second assertion
+            # without an intervening banner starts another crash.
+            if seen_body:
+                separator = index and lines[index - 1].strip() == logUtils.partition_string
+                starts.append(index - 1 if separator else index)
+            seen_body = True
+
+    return starts, max(assertions, task_lists)
+
+
+@contextmanager
+def crash_sections(parser):
+    """Keep the preamble with crash #1 and each dump's trailing data with that crash."""
+    original = parser.log_file
+    with open(original, errors='replace') as source:
+        lines = source.readlines()
+    chunk_starts, dumps = crash_boundaries(lines)
+    count = len(chunk_starts) + 1
+    if dumps > count:
+        print('Warning: %d crash dumps found but only %d crash sections;'
+              ' dumps may have merged' % (dumps, count))
+    if chunk_starts:
+        with TemporaryDirectory() as directory:
+            bounds = [0] + chunk_starts + [len(lines)]
+            sections = []
+            for number, (begin, end) in enumerate(zip(bounds, bounds[1:]), 1):
+                section = Path(directory) / ('crash_%d.log' % number)
+                with section.open('w') as output:
+                    output.writelines(lines[begin:end])
+                sections.append(str(section))
+            parser.log_file = sections[0]
+            try:
+                yield sections
+            finally:
+                parser.log_file = original
+    else:
+        yield [original]
