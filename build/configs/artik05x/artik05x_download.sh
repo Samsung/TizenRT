@@ -89,8 +89,8 @@ function board_download()
 			fi
 			;;
 		os)
-			if [ ! -f ${BIN_PATH}/$3 ];then
-				echo "#NOTE#: No binary available for $5"
+			if [ ! -f "${BIN_PATH}/$3${SECURE}" ];then
+				echo "#NOTE#: No binary available for $5 ($3${SECURE})"
 			else
 				commands+="flash_write $5 ${BIN_PATH}/$3${SECURE} ${VERIFY}; "
 			fi
