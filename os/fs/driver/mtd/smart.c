@@ -530,12 +530,16 @@ static const struct block_operations g_bops = {
  ****************************************************************************/
 
 #ifdef CONFIG_DEBUG_FS
-static int smart_dumpsector(FAR struct smart_struct_s *dev, uint16_t sector, uint8_t command)
+static int smart_dumpsector(FAR struct smart_struct_s *dev, uint32_t sector, uint8_t command)
 {
 	/* TODO this function can be moved to procfs to get sector data...*/
 	int ret = OK;
 	uint16_t lsector;
 	uint16_t psector;
+
+	if (sector >= dev->totalsectors) {
+		return -EINVAL;
+	}
 
 	if (command == SMART_DEBUG_CMD_DUMP_LSECTOR) {
 		lsector = sector;
@@ -5075,7 +5079,7 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 #ifdef CONFIG_DEBUG_FS
 		case SMART_DEBUG_CMD_DUMP_LSECTOR:
 		case SMART_DEBUG_CMD_DUMP_PSECTOR:
-			ret = smart_dumpsector(dev, (uint16_t)debug_data->debugdata, debug_data->debugcmd);
+			ret = smart_dumpsector(dev, debug_data->debugdata, debug_data->debugcmd);
 			goto ok_out;
 #endif
 		}
