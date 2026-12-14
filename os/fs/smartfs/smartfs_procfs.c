@@ -227,7 +227,7 @@ static int smartfs_find_dirref(FAR const char *relpath, FAR struct smartfs_level
 {
 	int ret = -ENOENT;
 	FAR struct smartfs_mountpt_s *mount;
-	uint16_t x;
+	size_t namelen;
 	FAR char *str;
 
 	mount = smartfs_get_first_mount();
@@ -262,13 +262,15 @@ static int smartfs_find_dirref(FAR const char *relpath, FAR struct smartfs_level
 
 		str = strchr(relpath, '/');
 		if (str) {
-			x = str - relpath;
+			namelen = str - relpath;
 		} else {
-			x = strlen(relpath);
+			namelen = strlen(relpath);
 		}
 
 		while (mount) {
-			if (strncmp(mount->fs_blkdriver->i_name, relpath, x) == 0) {
+			FAR const char *devname = mount->fs_blkdriver->i_name;
+
+			if (strlen(devname) == namelen && strncmp(devname, relpath, namelen) == 0) {
 				/* Found the mount point.  Just break */
 
 				break;
@@ -284,7 +286,7 @@ static int smartfs_find_dirref(FAR const char *relpath, FAR struct smartfs_level
 
 			ret = OK;
 			level1->mount = mount;
-			relpath += strlen(mount->fs_blkdriver->i_name);
+			relpath += namelen;
 			if (relpath[0] == '/') {
 				relpath++;
 			}
