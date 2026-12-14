@@ -2199,23 +2199,18 @@ static int tmpfs_rmdir(FAR struct inode *mountpt, FAR const char *relpath)
 
 	tmpfs_lock(fs);
 
-	/* Find the directory object and parent directory associated with this
-	 * relative path.  If successful, tmpfs_find_file will lock both the
-	 * directory object and the parent directory and take one reference count
-	 * on each.
-	 */
+	/* Lock and take a reference on the directory and its parent, if any. */
 
 	ret = tmpfs_find_directory(fs, relpath, &tdo, &parent);
 	if (ret < 0) {
 		goto errout_with_lock;
 	}
-	/* Is the directory empty?  We cannot remove directories that still
-	 * contain references to file system objects.  No can we remove the
-	 * directory if there are outstanding references on it (other than
-	 * our reference).
+
+	/* Reject the mount root (no parent) and directories with entries or
+	 * references other than our own.
 	 */
 
-	if (tdo->tdo_nentries > 0 || tdo->tdo_refs > 1) {
+	if (parent == NULL || tdo->tdo_nentries > 0 || tdo->tdo_refs > 1) {
 		ret = -EBUSY;
 		goto errout_with_objects;
 	}
@@ -2256,8 +2251,10 @@ errout_with_objects:
 	tdo->tdo_refs--;
 	tmpfs_unlock_directory(tdo);
 
-	parent->tdo_refs--;
-	tmpfs_unlock_directory(parent);
+	if (parent != NULL) {
+		parent->tdo_refs--;
+		tmpfs_unlock_directory(parent);
+	}
 
 errout_with_lock:
 	tmpfs_unlock(fs);
