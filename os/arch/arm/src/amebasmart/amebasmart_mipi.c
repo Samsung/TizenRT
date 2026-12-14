@@ -192,8 +192,18 @@ static void amebasmart_mipi_init_helper(FAR struct amebasmart_mipi_dsi_host_s *p
 	MIPI_DSI_TO2_Set(priv->MIPIx, ENABLE, 0x7FFFFFFF);
 	MIPI_DSI_TO3_Set(priv->MIPIx, DISABLE, 0);
 
+	/* This also runs from the panel recovery path (mipi_drv_reset), where the
+	 * LCDC ISR is already enabled and reconfigures the same MIPI_INTE register.
+	 * Keep the registration and the write atomic with respect to it.
+	 */
+#ifdef CONFIG_SMP
+	irqstate_t lockflags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
+#endif
 	amebasmart_register_interrupt();
 	MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
+#ifdef CONFIG_SMP
+	spin_unlock_irqrestore(&g_rtl8730e_config_dev_s_underflow, lockflags);
+#endif
 }
 
 static void amebasmart_mipidsi_send_cmd(MIPI_TypeDef *MIPIx, u8 cmd, uint32_t payload_len, const u8 *para_list, u8 cmd_type)
@@ -409,7 +419,19 @@ static void amebasmart_mipidsi_isr(void)
 
 		if (MIPIx->MIPI_DPHY_ERR == reg_dphy_err) {
 			mipidbg("LPTX Still Error\n");
+			/* MIPI_DSI_INT_Config() is a read-modify-write of MIPI_INTE, and the
+			 * LCDC underflow ISR reconfigures the same register under this lock.
+			 * Interrupts are already disabled in ISR context, so plain
+			 * spin_lock() is the matching half of the thread-side
+			 * spin_lock_irqsave().
+			 */
+#ifdef CONFIG_SMP
+			spin_lock(&g_rtl8730e_config_dev_s_underflow);
+#endif
 			MIPI_DSI_INT_Config(MIPIx, ENABLE, DISABLE, FALSE);
+#ifdef CONFIG_SMP
+			spin_unlock(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		}
 	}
 }
@@ -489,24 +511,24 @@ static int amebasmart_mipi_transfer(FAR struct mipi_dsi_host *dsi_host, FAR cons
 	struct timespec abstime;
 	irqstate_t flags;
 	bool is_read_operation = false;
-	/*When underflow happens, mipi's irq will be registered to rtl8730e_mipidsi_underflowreset callback to handle video mode frame done interrupt.
-	  only one type of interrupt can be enabled at any one time, either cmd mode interrupt or video mode interrupt, so we need to re-register mipi's
-	  irq cmd mode callback here
-	*/
-	MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
 
-	/* g_rtl8730e_config_dev_s_underflow is shared with the LCDC underflow ISR
-	 * (rtl8730e_hv_isr).  It must only ever be held for the flag test-and-clear
-	 * below: acquiring it with plain spin_lock() and then blocking on
-	 * sem_timedwait() lets the ISR spin forever on this CPU when it tries to
-	 * take the same non-reentrant lock, and the holder can never resume to
-	 * release it.  spin_lock_irqsave() is required because the ISR contends on
-	 * this lock from interrupt context.
+	/* g_rtl8730e_config_dev_s_underflow also guards MIPI_INTE against the LCDC
+	 * underflow ISR (rtl8730e_hv_isr), which reconfigures the same register.
+	 * MIPI_DSI_INT_Config() is a read-modify-write, so every call that can race
+	 * with that ISR is made under this lock.  The lock is never held across a
+	 * blocking call: the sem_timedwait() further down runs with it released.
 	 */
-
 #ifdef CONFIG_SMP
 	irqstate_t lockflags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
 #endif
+	/* When underflow happens, mipi's irq will be registered to
+	 * rtl8730e_mipidsi_underflowreset callback to handle video mode frame done
+	 * interrupt.  Only one type of interrupt can be enabled at any one time,
+	 * either cmd mode interrupt or video mode interrupt, so we need to
+	 * re-register mipi's irq cmd mode callback here.
+	 */
+	MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
+
 	if (g_rtl8730e_config_dev_s.underflow) {
 		amebasmart_register_interrupt();
 		MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
@@ -518,7 +540,13 @@ static int amebasmart_mipi_transfer(FAR struct mipi_dsi_host *dsi_host, FAR cons
 #endif
 
 	if (msg->type == MIPI_DSI_END_OF_TRANSMISSION) {
+#ifdef CONFIG_SMP
+		lockflags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		MIPI_DSI_INT_Config(g_dsi_host.MIPIx, DISABLE, DISABLE, FALSE);
+#ifdef CONFIG_SMP
+		spin_unlock_irqrestore(&g_rtl8730e_config_dev_s_underflow, lockflags);
+#endif
 #ifdef CONFIG_PM
 		bsp_pm_domain_control(BSP_MIPI_DRV, 0);
 #endif
