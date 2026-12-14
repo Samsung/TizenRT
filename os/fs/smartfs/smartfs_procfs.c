@@ -719,13 +719,24 @@ static ssize_t smartfs_debug_write(FAR struct file *filep, FAR const char *buffe
 {
 	struct mtd_smart_debug_data_s debug_data;
 	FAR struct smartfs_file_s *priv;
+	char level[16];
+
+	if (buflen == 0) {
+		return 0;
+	}
+	if (buflen >= sizeof(level)) {
+		return -EINVAL;
+	}
+
+	memcpy(level, buffer, buflen);
+	level[buflen] = '\0';
 
 	priv = (FAR struct smartfs_file_s *)filep->f_priv;
 
 	/* Populate the debug_data structure */
 
 	debug_data.debugcmd = SMART_DEBUG_CMD_SET_DEBUG_LEVEL;
-	debug_data.debugdata = atoi(buffer);
+	debug_data.debugdata = atoi(level);
 
 	priv->level1.mount->fs_blkdriver->u.i_bops->ioctl(priv->level1.mount->fs_blkdriver, BIOC_DEBUGCMD, (unsigned long)&debug_data);
 
