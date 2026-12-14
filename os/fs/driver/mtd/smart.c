@@ -5935,8 +5935,10 @@ static int smart_journal_recovery(FAR struct smart_struct_s *dev, journal_log_t 
 		}
 		
 #ifdef CONFIG_MTD_SMART_WEAR_LEVEL
-		/* Update the new wear level count. */
-		smart_set_wear_level(dev, psector, smart_get_wear_level(dev, psector) + 1);
+		/* Only data blocks have entries in wearstatus. */
+		if (psector < dev->neraseblocks) {
+			smart_set_wear_level(dev, psector, smart_get_wear_level(dev, psector) + 1);
+		}
 #endif
 
 #ifdef CONFIG_MTD_SMART_SECTOR_ERASE_DEBUG
