@@ -1025,7 +1025,7 @@ audio_manager_result_t set_output_audio_mixer(stream_info_id_t stream_id);
  *   Adjust the sensitivity of the KD model of the active input audio device
  *
  * Input parameters:
- *   sensitivity: Sensitivity of KeywordDetection model (0 ~ 1000)
+ *   sensitivity: Sensitivity of KeywordDetection model (0 to 32767)
  *
  * Return Value:
  *   On success, AUDIO_MANAGER_SUCCESS. Otherwise, a negative value.
@@ -1039,7 +1039,7 @@ audio_manager_result_t set_kd_sensitivity(uint16_t sensitivity);
  *   Get the sensitivity of the KD model of the active input audio device
  *
  * Input parameters:
- *   sensitivity pointer: Sensitivity of KeywordDetection model (0 ~ 1000)
+ *   sensitivity pointer: Sensitivity of KeywordDetection model (0 to 32767)
  *
  * Return Value:
  *   On success, AUDIO_MANAGER_SUCCESS. Otherwise, a negative value.

@@ -16,6 +16,7 @@
  *
  ******************************************************************/
 #include <tinyara/config.h>
+#include <tinyara/audio/audio.h>
 #include <stdio.h>
 #include <debug.h>
 #include <functional>
@@ -204,7 +205,13 @@ bool SpeechDetectorImpl::startKeywordDetect(void)
 	return true;
 }
 
-bool SpeechDetectorImpl::setKDSensitivity(uint16_t sensitivity){
+bool SpeechDetectorImpl::setKDSensitivity(uint16_t sensitivity)
+{
+	if (sensitivity >= AUDIO_KD_SENSITIVITY_MAX) {
+		meddbg("Invalid KD sensitivity: %u\n", static_cast<unsigned>(sensitivity));
+		return false;
+	}
+
 	if (mKeywordDetector == nullptr) {
 		meddbg("KeywordDetector is not init\n");
 		return false;
