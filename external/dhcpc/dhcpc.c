@@ -332,24 +332,35 @@ static uint8_t dhcpc_parseoptions(struct dhcpc_state *presult, uint8_t *optptr, 
 			continue;
 		}
 
+		/* END, like PAD, has no length byte. */
+		if (*optptr == DHCP_OPTION_END) {
+			return type;
+		}
+
 		/* Every other option needs its code and length byte inside the buffer. */
-		if (optptr + 2 > end) {
+		if (end - optptr < 2) {
 			break;
 		}
 		opt_len = optptr[1];
 
 		/* And its payload: never read past the end of the options field. */
-		if (optptr + 2 + opt_len > end) {
+		if (opt_len > end - optptr - 2) {
 			break;
 		}
 
 		switch (*optptr) {
 		case DHCP_OPTION_SUBNET_MASK:
+			if (opt_len < 4) {
+				return type;
+			}
 			/* Get subnet mask in network order */
 			memcpy(&presult->netmask.s_addr, optptr + 2, 4);
 			break;
 
 		case DHCP_OPTION_ROUTER:
+			if (opt_len < 4) {
+				return type;
+			}
 			/* Get the default router address in network order */
 
 			memcpy(&presult->default_router.s_addr, optptr + 2, 4);
@@ -368,17 +379,26 @@ static uint8_t dhcpc_parseoptions(struct dhcpc_state *presult, uint8_t *optptr, 
 			break;
 
 		case DHCP_OPTION_MSG_TYPE:
+			if (opt_len < 1) {
+				return type;
+			}
 			/* Get message type */
 			type = *(optptr + 2);
 			break;
 
 		case DHCP_OPTION_SERVER_ID:
+			if (opt_len < 4) {
+				return type;
+			}
 			/* Get server address in network order */
 
 			memcpy(&presult->serverid.s_addr, optptr + 2, 4);
 			break;
 
 		case DHCP_OPTION_LEASE_TIME:{
+				if (opt_len < 4) {
+					return type;
+				}
 				/* Get lease time (in seconds) in host order */
 
 				uint16_t tmp[2];
@@ -387,9 +407,6 @@ static uint8_t dhcpc_parseoptions(struct dhcpc_state *presult, uint8_t *optptr, 
 			}
 			break;
 
-		case DHCP_OPTION_END:{
-				return type;
-			}
 		default:{
 				break;
 			}
