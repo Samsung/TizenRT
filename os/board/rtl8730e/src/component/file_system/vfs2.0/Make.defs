@@ -49,7 +49,6 @@
 #
 ############################################################################
 
-CSRCS += vfs_littlefs.c
 
 DEPPATH += --dep-path component/file_system/vfs2.0
 VPATH += :component/file_system/vfs2.0

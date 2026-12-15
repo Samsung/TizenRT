@@ -24,7 +24,6 @@ typedef int(*qsort_compar)(const void *, const void *);
 
 /*vfs_type*/
 #define VFS_FATFS       0X00
-#define VFS_LITTLEFS    0X01
 
 /*vfs_interface_type*/
 #define VFS_INF_SD      0x00
@@ -165,7 +164,6 @@ typedef struct {
 
 extern vfs_drv  vfs;//extern vfs_drv  vfs;
 extern vfs_opt fatfs_drv;
-extern vfs_opt littlefs_drv;
 extern char lfs_mount_fail;
 
 void vfs_init(void);

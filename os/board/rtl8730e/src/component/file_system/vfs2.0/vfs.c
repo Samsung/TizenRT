@@ -148,7 +148,7 @@ int vfs_user_register(const char *prefix, int vfs_type, int interface, char regi
 	int vfs_num = 0;
 	int ret = -1;
 	rtw_mutex_get(&vfs_mutex);
-	if (vfs_type != VFS_FATFS && vfs_type != VFS_LITTLEFS) {
+	if (vfs_type != VFS_FATFS) {
 		VFS_DBG(VFS_ERROR, "It don't support the file system");
 		goto EXIT;
 	} else {
@@ -158,13 +158,8 @@ int vfs_user_register(const char *prefix, int vfs_type, int interface, char regi
 		} else {
 			vfs_num = vfs_scan_vfs(vfs_type);
 			if (vfs_num < 0) {
-				if (vfs_type == VFS_FATFS) {
-					vfs_num = vfs_register(&fatfs_drv, vfs_type);
-					VFS_DBG(VFS_INFO, "fatfs register");
-				} else {
-					vfs_num = vfs_register(&littlefs_drv, vfs_type);
-					VFS_DBG(VFS_INFO, "littlefs register");
-				}
+				vfs_num = vfs_register(&fatfs_drv, vfs_type);
+				VFS_DBG(VFS_INFO, "fatfs register");
 			}
 			vfs.user[vfs.ibr].tag = prefix;
 			vfs.user[vfs.ibr].vfs_type = vfs_type;
