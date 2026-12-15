@@ -172,6 +172,20 @@ void up_irqinitialize(void)
 
 #ifndef CONFIG_SUPPRESS_INTERRUPTS
 
+  /* Color the interrupt stacks so that later stack usage/overflow checks
+   * and stack usage reporting work (same as qemu_irq.c and other chips).
+   * This is done only on CPU0:  up_irqinitialize() runs on every CPU,
+   * and arm_color_intstack() colors all CPUs' stacks -- letting CPU1
+   * re-run it would recolor the already-live CPU0 interrupt stack and
+   * destroy any interrupt frame in flight at that moment.  CPU1's own
+   * interrupt stack is colored by this same call, before CPU1 starts.
+   */
+
+  if (up_cpu_index() == 0)
+    {
+      arm_color_intstack();
+    }
+
   /* And finally, enable interrupts */
 
   up_irq_enable();
