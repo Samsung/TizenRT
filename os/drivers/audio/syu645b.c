@@ -900,6 +900,11 @@ static int syu645b_ioctl(FAR struct audio_lowerhalf_s *dev, int cmd, unsigned lo
 	case AUDIOIOC_GETBUFFERINFO: {
 		/* Report our preferred buffer size and quantity */
 		audvdbg("AUDIOIOC_GETBUFFERINFO:\n");
+
+		if (arg == 0) {
+			return -EINVAL;
+		}
+
 		/* Take semaphore */
 		syu645b_takesem(&priv->devsem);
 		

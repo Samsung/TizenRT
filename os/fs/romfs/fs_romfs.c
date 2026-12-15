@@ -530,6 +530,12 @@ static off_t romfs_seek(FAR struct file *filep, off_t offset, int whence)
 		goto errout_with_semaphore;
 	}
 
+	if (position < 0) {
+		fdbg("Invalid position: %d\n", position);
+		ret = -EINVAL;
+		goto errout_with_semaphore;
+	}
+
 	/* Limit positions to the end of the file. */
 
 	if (position > rf->rf_size) {
