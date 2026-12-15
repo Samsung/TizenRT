@@ -15,6 +15,8 @@ extern size_t fwrite(const void *ptr, size_t size, size_t count, FILE *stream);
 extern size_t fread(void *ptr, size_t size, size_t count, FILE *stream);
 
 
+char lfs_mount_fail;	/* formerly in the removed vfs2.0/vfs_littlefs.c */
+
 static char *prefix;
 int rt_kv_init(void)
 {
