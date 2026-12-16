@@ -141,13 +141,13 @@ static void tc_libc_misc_crc16(void)
 
 	/* Return value should be 100 as calculated by crc16 */
 
-	ret_chk = crc16(src_arr, SRC_LEN);
+	ret_chk = crc16_legacy(src_arr, SRC_LEN);
 	TC_ASSERT_EQ("crc16", ret_chk, VAL_100);
 
 	/* Return value should be 50 as calculated by crc16 */
 
 	src_arr[0] = VAL_50;
-	ret_chk = crc16(src_arr, SRC_LEN);
+	ret_chk = crc16_legacy(src_arr, SRC_LEN);
 	TC_ASSERT_EQ("crc16", ret_chk, VAL_50);
 
 	TC_SUCCESS_RESULT();
@@ -170,13 +170,13 @@ static void tc_libc_misc_crc16part(void)
 
 	/* Return value should be 100 as calculated by crc16part */
 
-	ret_chk = crc16part(src_arr, SRC_LEN, crc_16val);
+	ret_chk = crc16part_legacy(src_arr, SRC_LEN, crc_16val);
 	TC_ASSERT_EQ("crc16part", ret_chk, VAL_100);
 
 	/* Return value should be 65380 as calculated by crc16part */
 
 	crc_16val = VAL_255;
-	ret_chk = crc16part(src_arr, SRC_LEN, crc_16val);
+	ret_chk = crc16part_legacy(src_arr, SRC_LEN, crc_16val);
 	TC_ASSERT_EQ("crc16part", ret_chk, VAL_65380);
 
 	TC_SUCCESS_RESULT();
