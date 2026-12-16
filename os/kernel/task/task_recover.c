@@ -111,3 +111,17 @@ void nxtask_recover(FAR struct tcb_s *tcb)
 	}
 #endif
 }
+
+/****************************************************************************
+ * Name: task_recover
+ *
+ * Description:
+ *   TizenRT legacy name of nxtask_recover() kept for the binary manager
+ *   (TD-BUILD-02).
+ *
+ ****************************************************************************/
+
+void task_recover(FAR struct tcb_s *tcb)
+{
+	nxtask_recover(tcb);
+}

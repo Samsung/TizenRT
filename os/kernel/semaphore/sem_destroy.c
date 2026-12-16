@@ -105,5 +105,14 @@ int nxsem_destroy(FAR sem_t *sem)
 	/* Release holders of the semaphore */
 
 	nxsem_destroyholder(sem);
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Remove the semaphore from the kernel-side registry used by the
+	 * binary manager recovery.
+	 */
+
+	sem_unregister(sem);
+#endif
+
 	return OK;
 }
