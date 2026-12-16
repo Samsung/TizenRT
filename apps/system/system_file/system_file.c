@@ -168,6 +168,10 @@ system_result system_file_is_exist(char *file_name, bool *is_exist, int *file_si
 {
     struct stat st;
 
+	if (is_exist == NULL) {
+		return SYSTEM_INVALID_ARGS;
+	}
+
     int ret = stat(file_name, &st);
 
     if ((ret != OK) && (errno == ENOENT))
@@ -188,7 +192,7 @@ system_result system_file_open(system_file *file, char *file_name, char *open_mo
 	char new_name[MAX_FILE_NAME_SIZE+1] = {0,};
 	system_file_name ret;
 
-	if (file_name == NULL || open_mode == NULL || strlen(open_mode) != 1 || (open_mode[0] != 'r' && open_mode[0] != 'w')) {
+	if (file == NULL || file_name == NULL || open_mode == NULL || strlen(open_mode) != 1 || (open_mode[0] != 'r' && open_mode[0] != 'w')) {
 		printf("[%s:%d] invalid arg\n", __func__, __LINE__);
 		return SYSTEM_INVALID_ARGS;
 	}
