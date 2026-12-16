@@ -502,7 +502,7 @@ static void romfs_check(FAR struct inode *inode, uint32_t sector,
 	uint16_t crc16_ori;
 	ssize_t size;
 
-	crc16_ori = crc16(buffer, sectorsize * nsectors);
+	crc16_ori = crc16_legacy(buffer, sectorsize * nsectors);
 
 	size = inode->u.i_bops->read(inode, buffer, sector, nsectors);
 	if (size != (ssize_t)nsectors) {
@@ -510,7 +510,7 @@ static void romfs_check(FAR struct inode *inode, uint32_t sector,
 		lib_dumpbuffer("buffer:", buffer, sectorsize * nsectors);
 		DEBUGASSERT(0);
 	} else {
-		crc16_check = crc16(buffer, sectorsize * nsectors);
+		crc16_check = crc16_legacy(buffer, sectorsize * nsectors);
 		if (crc16_ori != crc16_check) {
 			ferr("CRC16 check failed\n");
 			lib_dumpbuffer("check:", buffer, sectorsize * nsectors);

@@ -2853,18 +2853,18 @@ static crc_t smart_calc_sector_crc(FAR struct smart_struct_s *dev)
 #elif defined(CONFIG_SMART_CRC_16)
 	/* Calculate CRC on data region of the sector */
 
-	crc = crc16((FAR uint8_t *)
+	crc = crc16_legacy((FAR uint8_t *)
 	            &dev->rwbuffer[sizeof(struct smart_sect_header_s)],
 	            dev->mtdblkspersector * dev->geo.blocksize -
 	            sizeof(struct smart_sect_header_s));
 
 	/* Add logical sector number to the CRC calculation */
 
-	crc = crc16part((FAR uint8_t *)dev->rwbuffer, 2, crc);
+	crc = crc16part_legacy((FAR uint8_t *)dev->rwbuffer, 2, crc);
 
 	/* Add status and seq to the CRC calculation */
 
-	crc = crc16part((FAR uint8_t *)
+	crc = crc16part_legacy((FAR uint8_t *)
 	  &dev->rwbuffer[offsetof(struct smart_sect_header_s, status)], 2, crc);
 
 #elif defined(CONFIG_SMART_CRC_32)

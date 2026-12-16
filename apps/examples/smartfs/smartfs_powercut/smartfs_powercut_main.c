@@ -139,7 +139,7 @@ static int write_random_data_file(int fd, size_t bufsize)
 		memset(g_buf.data, 0xff, data_len);
 		make_random_chars(g_buf.data, data_len);
 
-		g_buf.crc = crc16((const uint8_t *)g_buf.data, data_len);
+		g_buf.crc = crc16_legacy((const uint8_t *)g_buf.data, data_len);
 
 		ret = write(fd, (void *)&g_buf, bufsize);
 		if (ret != bufsize) {
@@ -208,7 +208,7 @@ static int validate_file(int fd, ssize_t bufsize, int *index, file_type_t type)
 				printf("Unable to read file, ret: %d, i: %d\n", ret, i);
 				break;
 			}
-			crc1 = crc16((const uint8_t *)g_buf.data, bufsize);
+			crc1 = crc16_legacy((const uint8_t *)g_buf.data, bufsize);
 
 			ret = read(fd_sample, (void *)g_buf.data, bufsize);
 			if (ret != bufsize) {
@@ -216,14 +216,14 @@ static int validate_file(int fd, ssize_t bufsize, int *index, file_type_t type)
 				close(fd_sample);
 				return ERROR;
 			}
-			crc2 = crc16((const uint8_t *)g_buf.data, bufsize);
+			crc2 = crc16_legacy((const uint8_t *)g_buf.data, bufsize);
 		}  else {
 			ret = read(fd, (void *)&g_buf, bufsize);
 			if (ret != bufsize) {
 				printf("Unable to read file, ret: %d, i: %d\n", ret, i);
 				break;
 			}
-			crc1 = crc16((const uint8_t *)g_buf.data, (bufsize - sizeof(g_buf.crc)));
+			crc1 = crc16_legacy((const uint8_t *)g_buf.data, (bufsize - sizeof(g_buf.crc)));
 			crc2 = g_buf.crc;
 		}
 
