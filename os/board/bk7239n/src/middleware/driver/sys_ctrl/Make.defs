@@ -57,8 +57,7 @@ CSRCS += \
 	sys_int_driver.c \
 	sys_clock_driver.c \
 	sys_wifi_driver.c \
-	sys_psram_driver.c \
-	sys_ctrl.c
+	sys_psram_driver.c
 
 
 DEPPATH += --dep-path $(driver_path)/sys_ctrl
