@@ -46,6 +46,16 @@ config DISABLE_ENVIRON
 
 endif # DISABLE_OS_API
 
+config PTHREAD_TRYJOIN
+	bool "pthread_tryjoin_np() support"
+	default n
+	depends on !DISABLE_PTHREAD
+	---help---
+		Enables the GNU pthread_tryjoin_np() extension: a non-blocking
+		variant of pthread_join() which returns EBUSY instead of waiting
+		when the target thread has not yet terminated.  The le_tc pthread
+		test cases use this interface.
+
 config DISABLE_IDLE_LOOP
 	bool "Disable idle loop support"
 	default n

@@ -45,6 +45,10 @@ CSRCS += pthread_sigmask.c pthread_cancel.c
 CSRCS += pthread_completejoin.c pthread_findjoininfo.c
 CSRCS += pthread_release.c pthread_setschedprio.c
 
+ifeq ($(CONFIG_PTHREAD_TRYJOIN),y)
+CSRCS += pthread_tryjoin_np.c pthread_join_internal.c
+endif
+
 ifeq ($(CONFIG_SMP),y)
 CSRCS += pthread_setaffinity.c pthread_getaffinity.c
 endif

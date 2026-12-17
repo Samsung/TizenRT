@@ -597,6 +597,15 @@ void pthread_cleanup_push(pthread_cleanup_t routine, FAR void *arg);
 
 int pthread_join(pthread_t thread, FAR pthread_addr_t *value);
 
+#ifdef CONFIG_PTHREAD_TRYJOIN
+/* pthread_tryjoin_np() is a non-blocking variant of pthread_join(): the
+ * call returns EBUSY instead of blocking if the target thread has not yet
+ * terminated.  This is a GNU extension provided as a TizenRT extension.
+ */
+
+int pthread_tryjoin_np(pthread_t thread, FAR pthread_addr_t *value);
+#endif
+
 /* A thread may tell the scheduler that its processor
  * can be made available.
  */
