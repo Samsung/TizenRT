@@ -518,6 +518,7 @@ void kmm_givesemaphore(void *address);
 
 /* Functions contained in mm_malloc.c ***************************************/
 
+void mm_free_delaylist(FAR struct mm_heap_s *heap);
 FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size, mmaddress_t caller_retaddr);
 
 /* Functions contained in kmm_malloc.c **************************************/
@@ -529,6 +530,9 @@ FAR void *kmm_malloc(size_t size);
 /* Functions contained in mm_free.c *****************************************/
 
 void mm_free(FAR struct mm_heap_s *heap, FAR void *mem);
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem);
+#endif
 void mm_free_withinfo(FAR struct mm_heap_s *heap, FAR void *mem, mmaddress_t free_call_addr, pid_t free_call_pid);
 
 /* Functions contained in kmm_free.c ****************************************/
@@ -744,22 +748,9 @@ void mm_ioctl_alloc_fail(size_t size, size_t align, mmaddress_t caller);
 								mm_ioctl_alloc_fail(s, a, c); \
 							} while (0)
 
-void mm_ioctl_garbagecollection(void);
-#define sched_garbagecollection			mm_ioctl_garbagecollection
-
 #else
 
 void mm_manage_alloc_fail(struct mm_heap_s *heap, int startidx, int endidx, size_t size, size_t align, int heap_type, mmaddress_t caller);
-
-/* Functions defined in sched/sched_garbage *********************************/
-
-/* Must be called periodically to clean up deallocations delayed by
- * sched_kmm_free().  This may be done from either the IDLE thread or from a
- * worker thread.  The IDLE thread has very low priority and could starve
- * the system for memory in some context.
- */
-
-void sched_garbagecollection(void);
 #endif
 
 #if CONFIG_KMM_NHEAPS > 1
