@@ -34,9 +34,9 @@ concurrency:
 
 jobs:
   kernel-tc:
-    name: Run kernel_tc on qemu/build_test
+    name: Run kernel_tc and ostest on qemu/build_test
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       EVIDENCE: tmp/qemu-kernel-tc
     steps:
@@ -76,21 +76,30 @@ jobs:
 
       - name: Run kernel_tc on QEMU
         id: kernel_tc
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && steps.emulator.outcome == 'success' }}
         run: |
           /usr/bin/python3 .github/workflows/scripts/run_kernel_tc.py "$RUNNER_TEMP/qemu/arm-softmmu/qemu-system-arm" \
               build/output/bin/tinyara "$EVIDENCE"
 
-      - name: Summarize QEMU kernel TC
+      - name: Run ostest on QEMU
+        id: ostest
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && steps.emulator.outcome == 'success' }}
+        run: |
+          /usr/bin/python3 .github/workflows/scripts/run_ostest.py "$RUNNER_TEMP/qemu/arm-softmmu/qemu-system-arm" \
+              build/output/bin/tinyara "$EVIDENCE"
+
+      - name: Summarize QEMU kernel TC and ostest
         if: always()
         env:
           BINARY: ${{ steps.compile.outcome }}
           EMULATOR: ${{ steps.emulator.outcome }}
           KERNEL_TC: ${{ steps.kernel_tc.outcome }}
+          OSTEST: ${{ steps.ostest.outcome }}
         run: |
           {
-            echo '## QEMU kernel TC'
+            echo '## QEMU kernel TC and ostest'
             echo
-            echo "Binary build: $BINARY · QEMU build: $EMULATOR · kernel_tc: $KERNEL_TC"
+            echo "Binary build: $BINARY · QEMU build: $EMULATOR · kernel_tc: $KERNEL_TC · ostest: $OSTEST"
             result=
             if [[ -f "$EVIDENCE/kernel-tc.txt" ]]; then
               result=$(< "$EVIDENCE/kernel-tc.txt")
@@ -112,6 +121,20 @@ jobs:
                 printf '\n### Last 10 UART lines\n\n'
                 tail -n 10 "$uart" | sed -e 's/\r*$//' -e 's/^/    /'
               fi
+            fi
+            if [[ -f "$EVIDENCE/ostest.txt" ]]; then
+              result=$(< "$EVIDENCE/ostest.txt")
+              printf '\n%s\n' "$result"
+            fi
+            diag="$EVIDENCE/ostest-diag.txt"
+            if [[ "$OSTEST" == failure && -s "$diag" ]]; then
+              printf '\n### ostest failure diagnostics (first 20)\n\n'
+              sed -e 's/^/    /' "$diag"
+            fi
+            uart="$EVIDENCE/ostest-uart.log"
+            if [[ "$OSTEST" == failure && -s "$uart" ]]; then
+              printf '\n### Last 10 UART lines\n\n'
+              tail -n 10 "$uart" | sed -e 's/\r*$//' -e 's/^/    /'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
