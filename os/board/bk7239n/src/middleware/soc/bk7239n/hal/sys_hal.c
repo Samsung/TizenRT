@@ -21,6 +21,7 @@
 #include <driver/aon_rtc.h>
 #include <driver/hal/hal_spi_types.h>
 #include <driver/hal/hal_qspi_types.h>
+#include <driver/hal/hal_flash_types.h>
 #include "timer_hal.h"
 #include <driver/pwr_clk.h>
 #include "bk_misc.h"
@@ -48,6 +49,58 @@
 
 #define PM_CPU_SRC_POS                       (4)
 #define PM_CPU_SRC_MASK                      (0x1)
+
+/* FLASH_OP_CMD_RDID / FLASH_OP_CMD_CRMR / FLASH_MODE_DUAL come from hal_flash_types.h */
+#define FLASH_OP_CTRL_ADDR                   (SOC_FLASH_REG_BASE + (0x4U << 2))
+#define FLASH_RD_FLASH_ID_ADDR               (SOC_FLASH_REG_BASE + (0x8U << 2))
+#define FLASH_CONFIG_ADDR                    (SOC_FLASH_REG_BASE + (0xAU << 2))
+#define FLASH_OP_CMD_ADDR                    (SOC_FLASH_REG_BASE + (0x15U << 2))
+#define FLASH_OP_CTRL_OP_SW                  (1U << 29)
+#define FLASH_OP_CTRL_BUSY_SW                (1U << 31)
+#define FLASH_OP_CMD_TYPE_SW_POS             (24U)
+#define FLASH_OP_CMD_TYPE_SW_MASK            (0x1FU << FLASH_OP_CMD_TYPE_SW_POS)
+#define FLASH_OP_CMD_ADDR_SW_MASK            (0xFFFFFFU)
+#define FLASH_MODE_SEL_POS                   (4U)
+#define FLASH_MODE_SEL_MASK                  (0x1FU << FLASH_MODE_SEL_POS)
+/*
+ * Busy-wait timeout for early flash ops. The count is loop iterations, not CPU cycles,
+ * and the core runs at 120MHz here, so the real wait is on the order of 100ms.
+ * On timeout early_flash_read_id() returns 0 and the default POR config is used.
+ */
+#define EARLY_FLASH_BUSY_TIMEOUT_CNT         (2400000U)
+
+#define ANA_REG7_VPORSEL_POS                 (3U)
+#define ANA_REG7_VPORSEL_MASK                (1U << ANA_REG7_VPORSEL_POS)
+#define ANA_REG7_VBATDETSEL_POS              (16U)
+#define ANA_REG7_VBATDETSEL_MASK             (0x3U << ANA_REG7_VBATDETSEL_POS)
+#define ANA_REG7_POR_BITS_MASK               (ANA_REG7_VPORSEL_MASK | ANA_REG7_VBATDETSEL_MASK)
+#define ANA_REG7_DEFAULT_VALUE               (0x57E657C6U)
+
+#define POR_VPORSEL_HIGH_REF_3V              (1U)
+#define POR_VBATDETSEL_2V9                   (0U)
+#define POR_VBATDETSEL_2V96                  (1U)
+
+typedef struct {
+	uint32_t flash_id;
+	uint32_t vporsel;
+	uint32_t vbatdetsel;
+} early_flash_por_config_t;
+
+/* Keep the table in FLASH: plain .rodata is placed in PSRAM, which is not ready in early boot */
+static const early_flash_por_config_t flash_por_config[] = {
+	/* flash_id, vporsel, vbatdetsel */
+	{0x852017, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* PY25Q64HA, 2.7V-3.6V */
+	{0x0B4018, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* XT25F128F-W, 2.7V-3.6V */
+	{0xC84018, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* gd_25q128e, 2.7V-3.6V */
+	{0xCD6017, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* th_25q64ha, 2.3V-3.6V */
+	{0x684018, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* BY25Q128ES, 2.7V-3.6V */
+	{0x1C7118, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* GT25Q128EZ, 2.7V-3.6V */
+	{0xEF4018, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* w_25q128jv, 2.7V-3.6V */
+	{0xC84017, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* gd_25q64c, 2.3V-3.6V */
+	{0x204017, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* XM25QH64D, 2.3V-3.6V */
+	{0x204018, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* xm_25QH128D, 2.3V-3.6V */
+	{0x000000, POR_VPORSEL_HIGH_REF_3V, POR_VBATDETSEL_2V96},          /* default */
+};
 
 static sys_hal_t s_sys_hal;
 uint32 sys_hal_get_int_group2_status(void);
@@ -2842,11 +2895,112 @@ __FLASH_BOOT_CODE static void sys_hal_pwd_rosc(void)
 	}
 }
 
+/* Returns true once BUSY is cleared, false when the timeout expires. */
+__FLASH_BOOT_CODE static bool early_flash_wait_ready(volatile uint32_t *flash_op_ctrl)
+{
+	volatile uint32_t timeout = EARLY_FLASH_BUSY_TIMEOUT_CNT;
+
+	while ((*flash_op_ctrl & FLASH_OP_CTRL_BUSY_SW) && timeout) {
+		timeout--;
+	}
+
+	return ((*flash_op_ctrl & FLASH_OP_CTRL_BUSY_SW) == 0);
+}
+
+__FLASH_BOOT_CODE static uint32_t early_flash_read_id(void)
+{
+	volatile uint32_t *flash_op_ctrl = (volatile uint32_t *)FLASH_OP_CTRL_ADDR;
+	volatile uint32_t *flash_op_cmd = (volatile uint32_t *)FLASH_OP_CMD_ADDR;
+	volatile uint32_t *flash_id = (volatile uint32_t *)FLASH_RD_FLASH_ID_ADDR;
+	volatile uint32_t *flash_config = (volatile uint32_t *)FLASH_CONFIG_ADDR;
+	uint32_t original_mode;
+	uint32_t reg;
+
+	if (!early_flash_wait_ready(flash_op_ctrl)) {
+		return 0;
+	}
+
+	/* Exit continuous-read mode and switch to two-line mode before RDID. */
+	original_mode = *flash_config & FLASH_MODE_SEL_MASK;
+	*flash_config &= ~FLASH_MODE_SEL_MASK;
+	reg = *flash_op_cmd;
+	reg &= ~(FLASH_OP_CMD_ADDR_SW_MASK | FLASH_OP_CMD_TYPE_SW_MASK);
+	reg |= (FLASH_OP_CMD_CRMR << FLASH_OP_CMD_TYPE_SW_POS);
+	*flash_op_cmd = reg;
+	*flash_op_ctrl |= FLASH_OP_CTRL_OP_SW;
+
+	if (!early_flash_wait_ready(flash_op_ctrl)) {
+		*flash_config = (*flash_config & ~FLASH_MODE_SEL_MASK) | original_mode;
+		return 0;
+	}
+
+	*flash_config = (*flash_config & ~FLASH_MODE_SEL_MASK) | (FLASH_MODE_DUAL << FLASH_MODE_SEL_POS);
+
+	reg = *flash_op_cmd;
+	reg &= ~FLASH_OP_CMD_TYPE_SW_MASK;
+	reg |= (FLASH_OP_CMD_RDID << FLASH_OP_CMD_TYPE_SW_POS);
+	*flash_op_cmd = reg;
+	*flash_op_ctrl |= FLASH_OP_CTRL_OP_SW;
+
+	if (!early_flash_wait_ready(flash_op_ctrl)) {
+		*flash_config = (*flash_config & ~FLASH_MODE_SEL_MASK) | original_mode;
+		return 0;
+	}
+
+	reg = *flash_id;
+	*flash_config = (*flash_config & ~FLASH_MODE_SEL_MASK) | original_mode;
+
+	return reg;
+}
+
+__FLASH_BOOT_CODE static void early_flash_get_por_cfg(uint32_t flash_id, uint32_t *vporsel, uint32_t *vbatdetsel)
+{
+	const early_flash_por_config_t *cfg = &flash_por_config[sizeof(flash_por_config) / sizeof(flash_por_config[0]) - 1];
+
+	for (uint32_t i = 0; i < (sizeof(flash_por_config) / sizeof(flash_por_config[0])); i++) {
+		if (flash_por_config[i].flash_id == flash_id) {
+			cfg = &flash_por_config[i];
+			break;
+		}
+	}
+
+	*vporsel = cfg->vporsel;
+	*vbatdetsel = cfg->vbatdetsel;
+}
+
+
+__FLASH_BOOT_CODE void early_flash_config_por_by_id(void)
+{
+	uint32_t reg7 = sys_hal_analog_get_flash(ANALOG_REG7);
+	uint32_t vporsel = (reg7 & ANA_REG7_VPORSEL_MASK) >> ANA_REG7_VPORSEL_POS;
+	uint32_t vbatdetsel = 0;
+
+	if (vporsel == POR_VPORSEL_HIGH_REF_3V) {
+		return;
+	}
+
+	if(sys_ll_get_cpu_anaspi_freq_anaspi_freq() != 1)
+	{
+		sys_ll_set_cpu_anaspi_freq_anaspi_freq(1);//(CPU FREQ/2)/(1+2)
+	}
+
+	uint32_t id = early_flash_read_id();
+	early_flash_get_por_cfg(id, &vporsel, &vbatdetsel);
+
+	sys_ana_ll_set_ana_reg8_spi_latch1v_flash(1);
+	reg7 = ANA_REG7_DEFAULT_VALUE & ~ANA_REG7_POR_BITS_MASK;
+	reg7 |= ((vporsel << ANA_REG7_VPORSEL_POS) & ANA_REG7_VPORSEL_MASK);
+	reg7 |= ((vbatdetsel << ANA_REG7_VBATDETSEL_POS) & ANA_REG7_VBATDETSEL_MASK);
+	sys_hal_analog_set_flash(ANALOG_REG7, reg7);
+	sys_ana_ll_set_ana_reg8_spi_latch1v_flash(0);
+}
+
 //TODO the module owner can put the sys init to better place
 __FLASH_BOOT_CODE void sys_hal_early_init(void)
 {
 	/*power down rosc, temp modify*/
 	sys_hal_pwd_rosc();
+	uint32_t reg7_por_bits = 0;
 
 	uint32_t chip_id = aon_pmu_hal_get_chipid();
 
@@ -2870,7 +3024,11 @@ __FLASH_BOOT_CODE void sys_hal_early_init(void)
 #endif
 	sys_hal_analog_set_flash(ANALOG_REG5, 0x8407AF60);//liupeng20250514:hp for tx
 	sys_hal_analog_set_flash(ANALOG_REG6, 0x80088100);//liupeng20250427
-	sys_hal_analog_set_flash(ANALOG_REG7, 0x57E657C6);//xinyuan20250611:<9:6>=F for better EVM;tenglong20251010<18>=1
+
+	reg7_por_bits = sys_hal_analog_get_flash(ANALOG_REG7) & ((0x1 << 3) | (0x3 << 16));
+	val = 0x57E657C6 & ~((0x1 << 3) | (0x3 << 16));
+	sys_hal_analog_set_flash(ANALOG_REG7, val | reg7_por_bits);//xinyuan20250611:<9:6>=F for better EVM;tenglong20251010<18>=1,keep POR config
+
 	sys_hal_analog_set_flash(ANALOG_REG8, 0xF87972E4);//NOTICE TODO: modify init vdddig as 0.825V for  psram . PSRAM/CPU 120M config
 
 	/**
@@ -2897,6 +3055,8 @@ __FLASH_BOOT_CODE void sys_hal_early_init(void)
 
 	//TODO: should be done with wifi_init->bk_pm_clock_ctrl
 	sys_hal_clk_pwr_ctrl(CLK_PWR_ID_RF, CLK_PWR_CTRL_PWR_UP);
+
+	early_flash_config_por_by_id();
 }
 
 void sys_hal_set_scr_clk(uint32_t value)
