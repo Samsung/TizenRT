@@ -46,6 +46,13 @@
 #define TEST_STR		"1234567890abcdefghijklmnopqrstuvwxyz"
 #define TEST_STR_LEN	37
 
+/* The NuttX 12.13.0 kernel carves the TLS area and the copied argv strings
+ * out of the task stack, so the 1 KiB stack the old kernel accepted leaves
+ * too little room for printf and pthread_create.
+ */
+
+#define UART_LOOPBACK_STACKSIZE	2048
+
 static bool is_running;
 
 static int uart_tx_loop(pthread_addr_t *arg)
@@ -218,7 +225,7 @@ int uart_loopback_main(int argc, char **argv)
 			parm[1] = NULL;
 		}
 
-		pid = task_create("uart_loopback_task", 100, 1024, uart_loopback_task, (FAR char *const *)parm);
+		pid = task_create("uart_loopback_task", 100, UART_LOOPBACK_STACKSIZE, uart_loopback_task, (FAR char *const *)parm);
 		if (pid < 0) {
 			printf("Fail to create uart_loopback_task task(errno %d)\n", get_errno());
 			is_running = false;

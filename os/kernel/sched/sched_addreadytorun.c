@@ -187,13 +187,25 @@ bool nxsched_switch_running(int cpu, bool switch_equal)
 	for (btcb = (FAR struct tcb_s *)dq_peek(list_readytorun());
 	     btcb && btcb->sched_priority > sched_priority;
 	     btcb = btcb->flink) {
+		cpu_set_t affinity = btcb->affinity;
+
+#ifdef CONFIG_CPU_HOTPLUG
+		/* As in nxsched_select_cpu(), a task whose affinity mask has no
+		 * online CPU may run on any online CPU.
+		 */
+
+		if ((affinity & g_active_cpus_mask) == 0) {
+			affinity = g_active_cpus_mask;
+		}
+#endif
+
 		/* Check if the task found in ready-to-run list is allowed to run on
 		 * this CPU. TCB_FLAG_CPU_LOCKED may be used to override affinity. If
 		 * the flag is set, assume that btcb->cpu is valid, and it is the only
 		 * CPU on which the btcb can run.
 		 */
 
-		if (CPU_ISSET(cpu, &btcb->affinity) &&
+		if (CPU_ISSET(cpu, &affinity) &&
 		    ((btcb->flags & TCB_FLAG_CPU_LOCKED) == 0 || btcb->cpu == cpu)) {
 			/* Found a task, remove it from ready-to-run list */
 
