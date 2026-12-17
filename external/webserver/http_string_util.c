@@ -19,6 +19,7 @@
 #include <tinyara/config.h>
 #include <tinyara/progmem.h>
 #include <sys/stat.h>
+#include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -90,7 +91,8 @@ int http_separate_header(const char *src, int *method, char *url, int *httpver)
 	url_start = divide[0] + 1;
 	url_length = divide[1] - url_start;
 
-	if (url_length <= 0 || url_length > HTTP_CONF_MAX_REQUEST_HEADER_URL_LENGTH) {
+	/* url must keep one byte for its NUL terminator */
+	if (url_length <= 0 || url_length >= HTTP_CONF_MAX_REQUEST_HEADER_URL_LENGTH) {
 		HTTP_LOGE("Error: Invalid url length!!\n");
 		return HTTP_ERROR;
 	}
@@ -167,24 +169,32 @@ int http_separate_keyvalue(const char *src, char *key, char *value)
 {
 	int i = 0;
 	int value_position = 0;
+	bool found_colon = false;
 	int src_len = strlen(src);
 
 	for (i = 0; i < src_len; i++) {
-		if (i >= HTTP_CONF_MAX_KEY_LENGTH) {
-			HTTP_LOGE("Error: The key length is over the value buffer size.\n");
-			return HTTP_ERROR;
-		}
-		if (src[i] != ':') {
-			key[i] = src[i];
-		} else {
-			value_position = i + 2; /* 2 because at the front of value, there is a space */
+		if (src[i] == ':') {
+			/* 2 because at the front of value, there is a space */
+			value_position = (i + 1 < src_len && src[i + 1] == ' ') ? i + 2 : i + 1;
 			key[i] = '\0';
+			found_colon = true;
 			break;
 		}
+		/* key must keep one byte for its NUL terminator */
+		if (i >= HTTP_CONF_MAX_KEY_LENGTH - 1) {
+			HTTP_LOGE("Error: The key length is over the key buffer size.\n");
+			return HTTP_ERROR;
+		}
+		key[i] = src[i];
+	}
+	if (!found_colon) {
+		HTTP_LOGE("Error: Not HTTP keyvalue!!\n");
+		return HTTP_ERROR;
 	}
 
 	for (i = value_position; i < src_len; i++) {
-		if ((i - value_position) >= HTTP_CONF_MAX_VALUE_LENGTH) {
+		/* value must keep one byte for its NUL terminator */
+		if ((i - value_position) >= HTTP_CONF_MAX_VALUE_LENGTH - 1) {
 			HTTP_LOGE("Error: The value length is over the value buffer size.\n");
 			return HTTP_ERROR;
 		}
