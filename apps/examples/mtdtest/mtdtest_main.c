@@ -31,6 +31,7 @@
 #include <stdint.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
+#include <time.h>
 
 #include <tinyara/mtd/mtd.h>
 
@@ -38,7 +39,7 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define MTDTEST_DEFAULT_DEV    "/dev/mtdblock7"
+#define MTDTEST_DEFAULT_DEV    "/dev/mtdblock10"
 #define MTDTEST_LG_BLKSIZE     512
 #define MTDTEST_DEFAULT_EBLKS  4
 #define MTDTEST_DEFAULT_PASSES 1
@@ -53,15 +54,24 @@
  * Name: mtdtest_protected_reason
  *
  * Description:
- *   The rtl8730e/tash partition table is
+ *   Partition tables differ per board:
  *
+ *   rtl8730e/tash (internal flash, 9 partitions):
  *     4: kernel   slot A (the image that is currently executed in place)
  *     5: kernel   slot B (the OTA backup image)
- *     7: reserved (FTL, unmounted -- the scratch target of this test)
+ *     7: reserved (FTL, unmounted -- the scratch target on tash)
  *     8: bootparam (8K, owned by the binary manager)
  *
- *   only /dev/mtdblock7 is a safe target.  Refusing the others avoids
- *   bricking the board by a typo.
+ *   rtl8730e/flat_dev_ddr (internal 0..6 + external 7..10):
+ *     7,8: resource slots A/B (backing store of the read-only /res)
+ *     9:   userfs (smartfs slice -- exposes only /dev/smart1p9, no raw
+ *          mtdblock; the smart layer itself can be tested on that node)
+ *     10:  reserved (FTL, unmounted -- the scratch target on this board,
+ *          on the same jedec SPI-NOR transport as the userfs slice)
+ *
+ *   Refuse the boot-critical minors so a typo cannot brick the board or
+ *   destroy the mounted resource; pick the scratch device with -d
+ *   (default /dev/mtdblock10, the flat_dev_ddr reserved slice).
  *
  ****************************************************************************/
 
@@ -72,8 +82,10 @@ static FAR const char *mtdtest_protected_reason(int minor)
 		return "kernel slot A (executed in place, writing would brick the board)";
 	case 5:
 		return "kernel slot B (OTA backup image)";
+	case 7:
+		return "resource slot A on flat_dev_ddr (backing store of the mounted /res)";
 	case 8:
-		return "boot parameters (owned by the binary manager)";
+		return "boot parameters (tash) / resource slot B (flat_dev_ddr, backing store of /res)";
 	default:
 		return NULL;
 	}
@@ -131,10 +143,13 @@ static int mtdtest_write_exact(int fd, FAR const uint8_t *buf, size_t len)
  *
  * Description:
  *   mtdtest [-d dev] [-b erase-blocks] [-p passes] [-y] [-F] [-s]
+ *           [-r] [-l loops]
  *
- *   For every pass and every erase block (starting at erase block 1,
- *   block 0 holds the FTL bookkeeping), write a deterministic pattern,
- *   read the data back and compare.  The write path goes through the
+ *   For every loop, pass and every erase block (starting at erase
+ *   block 1, block 0 holds the FTL bookkeeping), write a deterministic
+ *   pattern, read the data back and compare.  -r randomizes the block
+ *   order with a fresh seed per loop, -l repeats the whole test for
+ *   soak runs.  The write path goes through the
  *   FTL into the MTD erase and program operations of the flash driver,
  *   which is where the XIP-safe CPU pause has to happen on rtl8730e.
  *
@@ -161,8 +176,17 @@ int mtdtest_main(int argc, char **argv)
 	int spinner = 0;
 	int pass;
 	int blk;
+	int loop;
 	int failed = 0;
 	int i;
+	int loops = 1;
+	int randomize = 0;
+	int j;
+	int tmp;
+	FAR int *ord = NULL;
+	unsigned int rseed = 0;
+	struct timespec ts0;
+	struct timespec ts1;
 
 	for (i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "-d") == 0 && i + 1 < argc) {
@@ -177,9 +201,13 @@ int mtdtest_main(int argc, char **argv)
 			force = 1;
 		} else if (strcmp(argv[i], "-s") == 0) {
 			spinner = 1;
+		} else if (strcmp(argv[i], "-l") == 0 && i + 1 < argc) {
+			loops = atoi(argv[++i]);
+		} else if (strcmp(argv[i], "-r") == 0) {
+			randomize = 1;
 		} else {
 			printf("Usage: mtdtest [-d dev] [-b erase-blocks] [-p passes]"
-			       " [-y] [-F] [-s]\n");
+			       " [-y] [-F] [-s] [-r] [-l loops]\n");
 			return ERROR;
 		}
 	}
@@ -251,12 +279,44 @@ int mtdtest_main(int argc, char **argv)
 		return ERROR;
 	}
 
+	if (randomize) {
+		ord = (FAR int *)malloc((size_t)eblks * sizeof(int));
+		if (ord == NULL) {
+			printf("mtdtest: out of memory\n");
+			free(wbuf);
+			free(rbuf);
+			close(fd);
+			return ERROR;
+		}
+
+		rseed = (unsigned int)time(NULL) ^ (unsigned int)eblks;
+	}
+
+	for (loop = 1; loop <= loops && !failed; loop++) {
+	if (randomize) {
+		for (i = 0; i < eblks; i++) {
+			ord[i] = i;
+		}
+
+		for (i = eblks - 1; i > 0; i--) {
+			j = (int)(rand_r(&rseed) % (i + 1));
+			tmp = ord[i];
+			ord[i] = ord[j];
+			ord[j] = tmp;
+		}
+	}
+
+	clock_gettime(CLOCK_MONOTONIC, &ts0);
+
 	for (pass = 1; pass <= passes && !failed; pass++) {
 		for (blk = 0; blk < eblks; blk++) {
+			int idx = randomize ? ord[blk] : blk;
+
 			/* Skip erase block 0, it holds the FTL bookkeeping */
 
-			off = (off_t)(blk + 1) * (off_t)geo.erasesize;
-			pattern = (uint8_t)(0xA5 ^ (uint8_t)pass ^ (uint8_t)blk);
+			off = (off_t)(idx + 1) * (off_t)geo.erasesize;
+			pattern = (uint8_t)(0xA5 ^ (uint8_t)pass ^ (uint8_t)idx
+			                    ^ (uint8_t)loop);
 
 			if (lseek(fd, off, SEEK_SET) < 0) {
 				printf("mtdtest: lseek to %ld failed, errno %d\n",
@@ -296,17 +356,28 @@ int mtdtest_main(int argc, char **argv)
 			       blk + 1, eblks, spin[(blk + pass) & 3]);
 			} else {
 				printf("mtdtest: [%d/%d] block %d (offset %ld) OK\n",
-			       blk + 1, eblks, blk, (long)off);
+			       blk + 1, eblks, idx, (long)off);
 			}
 			fflush(stdout);
 		}
 	}
+
+	clock_gettime(CLOCK_MONOTONIC, &ts1);
+	printf("mtdtest: LOOP %d/%d done in %lu ms on %s\n", loop, loops,
+	       (unsigned long)((ts1.tv_sec - ts0.tv_sec) * 1000 +
+	                      (ts1.tv_nsec - ts0.tv_nsec) / 1000000), dev);
+	clock_gettime(CLOCK_MONOTONIC, &ts0);
+	}
+
 	if (spinner) {
 		printf("\n");
 	}
 
 	free(wbuf);
 	free(rbuf);
+	if (ord != NULL) {
+		free(ord);
+	}
 	close(fd);
 
 	if (failed) {
@@ -314,7 +385,8 @@ int mtdtest_main(int argc, char **argv)
 		return ERROR;
 	}
 
-	printf("mtdtest: PASS: %d erase blocks x %d passes erased, written"
-	       " and verified on %s\n", eblks, passes, dev);
+	printf("mtdtest: PASS: %d erase blocks x %d passes x %d loop(s)%s"
+	       " erased, written and verified on %s\n", eblks, passes, loops,
+	       randomize ? ", random order" : "", dev);
 	return OK;
 }

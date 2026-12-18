@@ -60,7 +60,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 
 /****************************************************************************
  * Definitions

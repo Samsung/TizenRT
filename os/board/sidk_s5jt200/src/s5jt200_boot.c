@@ -58,7 +58,7 @@
 #include <tinyara/config.h>
 #include <tinyara/spi/spi.h>
 #ifdef CONFIG_MTD_PARTITION
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <tinyara/fs/ioctl.h>
 #endif
 #include <debug.h>
