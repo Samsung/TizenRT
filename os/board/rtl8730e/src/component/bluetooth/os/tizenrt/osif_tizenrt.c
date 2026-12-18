@@ -6,6 +6,8 @@
 #include <tinyara/kthread.h>
 #include <osif.h>
 #include <osdep_service.h>
+#include <tinyara/mqueue.h>
+#include <tinyara/fs/fs.h>
 #include "../kernel/mqueue/mqueue.h"
 
 #define OSIF_ALIGN 64
@@ -454,15 +456,47 @@ bool osif_mutex_give(void *p_handle)
 }
 
 /****************************************************************************/
+/* Task-independent message queue handle                                    */
+/****************************************************************************/
+/* On 12.13.0 a mqd_t is a file descriptor that resolves only inside the fd
+ * table of the task that called mq_open().  These queues are created in one
+ * task but used from other RTK tasks/ISRs, so the raw fd must never leave the
+ * creating task.  Convert the fd once, at creation time, into a reference we
+ * hold to the opened mqueue file, and perform all later operations on that
+ * pointer via the kernel's file_mq_* API, which is valid from any task or
+ * interrupt context. */
+typedef struct {
+	mqd_t fd;           /* kept open to pin the mqueue; closed by owner task on delete */
+	struct file *filep; /* task-independent reference used for all file_mq_* operations */
+	bool valid;
+} osif_mq_t;
+
+static bool osif_mq_usable(osif_mq_t *mq)
+{
+	if (!mq || !mq->valid || !mq->filep) {
+		return false;
+	}
+
+	if (!mq->filep->f_inode || !mq->filep->f_inode->i_private) {
+		/* mqueue was already torn down by mq_close() in the owning task */
+		return false;
+	}
+
+	return true;
+}
+
+/****************************************************************************/
 /* Create inter-thread message queue                                        */
 /****************************************************************************/
 bool osif_msg_queue_create(void **pp_handle, uint32_t msg_num, uint32_t msg_size)
 {
+	osif_mq_t *mq;
 	mqd_t pmqd;
 	/* The following character array of size 9 is used to store pointer address in hex represented as ascii.
 	   As address has 32-bit integer value, the maximum string length in hex is 8 with 1 null character.*/
 	char mq_name[9];
 	struct mq_attr attr;
+	struct file *filep = NULL;
 	int ret;
 
 	if (!pp_handle) {
@@ -476,7 +510,7 @@ bool osif_msg_queue_create(void **pp_handle, uint32_t msg_num, uint32_t msg_size
 	}
 
 	attr.mq_maxmsg = msg_num;
-	attr.mq_msgsize = msg_size > MQ_MAX_BYTES? MQ_MAX_BYTES : msg_size;
+	attr.mq_msgsize = msg_size > MQ_MAX_BYTES ? MQ_MAX_BYTES : msg_size;
 
 	itoa((int) pp_handle, mq_name, 16);
 
@@ -487,7 +521,27 @@ bool osif_msg_queue_create(void **pp_handle, uint32_t msg_num, uint32_t msg_size
 		return _FAIL;
 	}
 
-	*pp_handle = pmqd;
+	/* Trade the fd for a task-independent reference now, while we are still
+	 * in the task whose fd table contains it. */
+	ret = file_get(pmqd, &filep);
+	if (ret < 0) {
+		dbg("mq file_get fail: %d\n", -ret);
+		mq_close(pmqd);
+		return _FAIL;
+	}
+
+	mq = (osif_mq_t *) osif_mem_alloc(RAM_TYPE_DATA_ON, sizeof(osif_mq_t));
+	if (mq == NULL) {
+		dbg("mq handle alloc fail\n");
+		file_put(filep);
+		mq_close(pmqd);
+		return _FAIL;
+	}
+
+	mq->fd = pmqd;
+	mq->filep = filep;
+	mq->valid = true;
+	*pp_handle = mq;
 
 	return _SUCCESS;
 }
@@ -497,19 +551,29 @@ bool osif_msg_queue_create(void **pp_handle, uint32_t msg_num, uint32_t msg_size
 /****************************************************************************/
 bool osif_msg_queue_delete(void *p_handle)
 {
-	int ret;
+	osif_mq_t *mq = (osif_mq_t *) p_handle;
 
-	if (!p_handle) {
-		dbg("p_handle is NULL\n");
+	if (!osif_mq_usable(mq)) {
+		dbg("p_handle is NULL or already deleted\n");
 		return _FAIL;
 	}
 
-	if(mq_close((mqd_t) p_handle) != OK) {
-		ret = get_errno();
-		dbg("mq 0x%x close fail: %d\n", p_handle, ret);
-		return _FAIL;
+	mq->valid = false;
+
+	/* mq_close resolves the fd in the calling task's table, so it only
+	 * succeeds when invoked from the creating task; from other tasks the fd
+	 * and mqueue object leak, matching the pre-12.13 behaviour of this API. */
+	if (mq_close(mq->fd) != OK) {
+		dbg("mq 0x%p close fail: %d\n", p_handle, get_errno());
 	}
 
+	/* Drop the reference taken in osif_msg_queue_create(). */
+	file_put(mq->filep);
+	mq->filep = NULL;
+
+	/* The handle struct itself is kept (marked invalid) instead of freed:
+	 * closed-source RTK threads may still dereference the stale handle
+	 * briefly after delete, and osif_mq_usable() now shields them. */
 	return _SUCCESS;
 }
 
@@ -518,8 +582,11 @@ bool osif_msg_queue_delete(void *p_handle)
 /****************************************************************************/
 bool osif_msg_queue_peek(void *p_handle, uint32_t *p_msg_num)
 {
-	if (!p_handle) {
-		dbg("p_handle is NULL\n");
+	osif_mq_t *mq = (osif_mq_t *) p_handle;
+	struct mq_attr mq_stat;
+
+	if (!osif_mq_usable(mq)) {
+		dbg("mq_getattr fail: invalid handle %p\n", p_handle);
 		return _FAIL;
 	}
 
@@ -529,11 +596,10 @@ bool osif_msg_queue_peek(void *p_handle, uint32_t *p_msg_num)
 	}
 
 	/* 12.13.0 base: mqd_t is an opaque handle; read the pending-message
-	 * count through mq_getattr() */
+	 * count through file_mq_getattr() on our task-independent reference */
 
-	struct mq_attr mq_stat;
-	if (mq_getattr((mqd_t) p_handle, &mq_stat) != OK) {
-		dbg("mq_getattr fail\n");
+	if (file_mq_getattr(mq->filep, &mq_stat) != OK) {
+		dbg("mq_getattr fail: %d\n", get_errno());
 		return _FAIL;
 	}
 
@@ -550,15 +616,16 @@ bool osif_msg_send(void *p_handle, void *p_msg, uint32_t wait_ms)
 	int prio = MQ_PRIO_MAX - 1;
 	int ret;
 	struct mq_attr attr;
+	osif_mq_t *mq = (osif_mq_t *) p_handle;
 
-	if (!p_handle) {
-		dbg("p_handle is NULL\n");
+	if (!osif_mq_usable(mq)) {
+		dbg("mq send: invalid handle %p\n", p_handle);
 		return _FAIL;
 	}
 
 	/* Per-queue msg size, not the global CONFIG_MQ_MAXMSGSIZE bound */
-	if (mq_getattr((mqd_t) p_handle, &attr) != OK) {
-		dbg("mq getattr fail\n");
+	if (file_mq_getattr(mq->filep, &attr) != OK) {
+		dbg("mq getattr fail: %d\n", get_errno());
 		return _FAIL;
 	}
 
@@ -571,13 +638,13 @@ bool osif_msg_send(void *p_handle, void *p_msg, uint32_t wait_ms)
 			ts.tv_sec ++;
 			ts.tv_nsec -= NSEC_PER_SEC;
 		}
-		if (mq_timedsend((mqd_t) p_handle, p_msg, attr.mq_msgsize, prio, &ts) != OK) {
+		if (file_mq_timedsend(mq->filep, p_msg, attr.mq_msgsize, prio, &ts) != OK) {
 			ret = get_errno();
 			dbg("mq time send fail: %d\n", ret);
 			return _FAIL;
 		}
 	} else {
-		if (mq_send((mqd_t) p_handle, p_msg, attr.mq_msgsize, prio) != OK) {
+		if (file_mq_send(mq->filep, p_msg, attr.mq_msgsize, prio) != OK) {
 			ret = get_errno();
 			dbg("mq send fail: %d\n", ret);
 			return _FAIL;
@@ -595,15 +662,16 @@ bool osif_msg_recv(void *p_handle, void *p_msg, uint32_t wait_ms)
 	int prio;
 	int ret;
 	struct mq_attr attr;
+	osif_mq_t *mq = (osif_mq_t *) p_handle;
 
-	if (!p_handle) {
-		dbg("p_handle is NULL\n");
+	if (!osif_mq_usable(mq)) {
+		dbg("mq recv: invalid handle %p\n", p_handle);
 		return _FAIL;
 	}
 
 	/* Per-queue msg size, not the global CONFIG_MQ_MAXMSGSIZE bound */
-	if (mq_getattr((mqd_t) p_handle, &attr) != OK) {
-		dbg("mq getattr fail\n");
+	if (file_mq_getattr(mq->filep, &attr) != OK) {
+		dbg("mq getattr fail: %d\n", get_errno());
 		return _FAIL;
 	}
 
@@ -616,7 +684,7 @@ bool osif_msg_recv(void *p_handle, void *p_msg, uint32_t wait_ms)
 			ts.tv_sec ++;
 			ts.tv_nsec -= NSEC_PER_SEC;
 		}
-		if (mq_timedreceive((mqd_t) p_handle, p_msg, attr.mq_msgsize, &prio, &ts) == ERROR) {
+		if (file_mq_timedreceive(mq->filep, p_msg, attr.mq_msgsize, &prio, &ts) == ERROR) {
 			ret = get_errno();
 			if (ETIMEDOUT != ret)
 			{
@@ -625,7 +693,7 @@ bool osif_msg_recv(void *p_handle, void *p_msg, uint32_t wait_ms)
 			return _FAIL;
 		}
 	} else {
-		if (mq_receive((mqd_t) p_handle, p_msg, attr.mq_msgsize, &prio) == ERROR) {
+		if (file_mq_receive(mq->filep, p_msg, attr.mq_msgsize, &prio) == ERROR) {
 			ret = get_errno();
 			dbg("mq receive fail: %d\n", ret);
 			return _FAIL;
