@@ -54,7 +54,7 @@
  ************************************************************************************/
 
 #include <tinyara/config.h>
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <../include/debug.h>
 #include <string.h>
 #include <stdlib.h>
@@ -63,9 +63,6 @@
 
 #include <tinyara/fs/mksmartfs.h>
 #include <tinyara/board.h>
-#ifdef CONFIG_FLASH_PARTITION
-#include <tinyara/fs/mtd.h>
-#endif
 #ifdef CONFIG_PRODCONFIG
 #include <tinyara/prodconfig.h>
 #include <sys/types.h>

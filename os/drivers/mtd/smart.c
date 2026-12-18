@@ -69,9 +69,9 @@
 #include <debug.h>
 #include <errno.h>
 
-#include <crc8.h>
-#include <crc16.h>
-#include <crc32.h>
+#include <tinyara/crc8.h>
+#include <tinyara/crc16.h>
+#include <tinyara/crc32.h>
 #ifndef NXFUSE_HOST_BUILD
 #include <tinyara/irq.h>
 #endif
@@ -79,7 +79,7 @@
 #include <tinyara/kmalloc.h>
 #include <tinyara/fs/fs.h>
 #include <tinyara/fs/ioctl.h>
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <tinyara/fs/smart_procfs.h>
 #include <tinyara/fs/smart.h>
 

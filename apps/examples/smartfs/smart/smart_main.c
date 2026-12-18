@@ -66,10 +66,10 @@
 #include <dirent.h>
 #include <string.h>
 #include <errno.h>
-#include <crc32.h>
+#include <tinyara/crc32.h>
 #include <debug.h>
 
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <tinyara/fs/smart.h>
 #include <tinyara/fs/ioctl.h>
 #include <tinyara/fs/mksmartfs.h>
