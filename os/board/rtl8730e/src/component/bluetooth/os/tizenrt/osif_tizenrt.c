@@ -547,7 +547,7 @@ bool osif_msg_queue_peek(void *p_handle, uint32_t *p_msg_num)
 /****************************************************************************/
 bool osif_msg_send(void *p_handle, void *p_msg, uint32_t wait_ms)
 {
-	int prio = MQ_PRIO_MAX;
+	int prio = MQ_PRIO_MAX - 1;
 	int ret;
 	struct mq_attr attr;
 
