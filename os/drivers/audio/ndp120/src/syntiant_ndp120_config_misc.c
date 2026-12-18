@@ -379,6 +379,12 @@ static int config_secondary_validation_type(struct syntiant_ndp_device_s *ndp,
     uint32_t adx = 0;
     uint8_t sec_val_type[4];
 
+    /* Validate the network index before either array access. */
+    if (config->nn_num >= MAX_NNETWORKS) {
+        s = SYNTIANT_NDP_ERROR_ARG;
+        goto error;
+    }
+
     if (!ndp120->mcu_fw_state_addr) {
         s = SYNTIANT_NDP_ERROR_UNINIT;
         goto error;

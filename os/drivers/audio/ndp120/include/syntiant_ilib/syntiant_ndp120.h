@@ -2435,7 +2435,7 @@ struct syntiant_ndp120_secure_info {
     unsigned int pkg_version_len;               /**< pkg version length */
     unsigned int labels_len;                    /**< NN labels length */
     unsigned int total_nn;                      /**< Total deployed NNs */
-    unsigned int *scale_factor;                 /**< Scale factor of each NN*/
+    unsigned int *scale_factor;                 /**< Caller provides MAX_NNETWORKS entries. */
     unsigned int *sensor_info;                  /**< sensor info for
                                                   NDP_FW_SENSOR_MAX sensors */
 };
