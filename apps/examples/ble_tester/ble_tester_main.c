@@ -22,6 +22,7 @@
 
 #include <tinyara/config.h>
 #include <tinyara/clock.h>
+#include <tinyara/timers/timer.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +31,6 @@
 #include <pthread.h>
 #include <mqueue.h>
 #include <fcntl.h>
-#include <tinyara/timers/timer.h>
 #include <ble_manager/ble_manager.h>
 
 #define RMC_TAG "\x1b[33m[BLE]\x1b[0m "
@@ -90,10 +90,25 @@ static int g_packet_size = BLE_MAX_MTU - 3; // 244 bytes
 static int g_packet_count = 100;
 /* Total Packet Size : size * count */
 
-static struct timer_status_s before;
-static struct timer_status_s after;
+#ifdef CONFIG_TIMER
 static int frt_fd;
+#endif
 static unsigned long log_diff;
+
+static unsigned long _time_now_us(void)
+{
+#ifdef CONFIG_TIMER
+	struct timer_status_s st;
+
+	ioctl(frt_fd, TCIOC_GETSTATUS, (unsigned long)(uintptr_t)&st);
+	return (unsigned long)st.timeleft;
+#else
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (unsigned long)(ts.tv_sec * 1000000UL + ts.tv_nsec / 1000);
+#endif
+}
 
 static mqd_t get_mqfd(int type) {
 	struct mq_attr attr;
@@ -595,10 +610,12 @@ static int ble_write_test(int mode)
 	int i;
 	int send_ok = 0;
 	int send_fail = 0;
+	unsigned long time_before;
+	unsigned long time_after;
 	packet->data = packet_data;
 	packet->length = g_packet_size;
 
-	ioctl(frt_fd, TCIOC_GETSTATUS, (unsigned long)(uintptr_t)&before);
+	time_before = _time_now_us();
 	for (i = 0; i < g_packet_count; i++) { 
 		packet_data[0] = i + 1;
 		packet_data[1] = g_packet_count;
@@ -616,8 +633,8 @@ static int ble_write_test(int mode)
 			RMC_LOG(RMC_CLIENT_TAG, "Success (%d / %d)\n", i + 1, g_packet_count);
 		}
 	}
-	ioctl(frt_fd, TCIOC_GETSTATUS, (unsigned long)(uintptr_t)&after);
-	log_diff = (unsigned long)after.timeleft - (unsigned long)before.timeleft;
+	time_after = _time_now_us();
+	log_diff = time_after - time_before;
 	double total_time = (double)log_diff / 1000000;
 	double speed = (g_packet_size * g_packet_count * 8) / total_time;
 	RMC_LOG(RMC_TAG, "[[ Total Success : %d / %d\t]]\n", send_ok, g_packet_count);
@@ -689,14 +706,16 @@ int ble_tester_main(int argc, char *argv[])
 {
 	RMC_LOG(RMC_TAG, "- BLE Spec Test -\n");
 
+#ifdef CONFIG_TIMER
+	frt_fd = open("/dev/timer0", O_RDONLY);
+	ioctl(frt_fd, TCIOC_SETMODE, MODE_FREERUN);
+	ioctl(frt_fd, TCIOC_START, 0);
+#endif
+
 	ble_result_e ret = BLE_MANAGER_FAIL;
 	static int is_ble_init = 0;
 	static int is_ble_ready = 0;
 	
-	frt_fd = open("/dev/timer0", O_RDONLY);
-	ioctl(frt_fd, TCIOC_SETMODE, MODE_FREERUN);
-	ioctl(frt_fd, TCIOC_START, 0);
-
 	RMC_LOG(RMC_TAG, "cmd : %s\n", argv[1]);
 
 	if (argc >= 2) {
@@ -862,7 +881,7 @@ int ble_tester_main(int argc, char *argv[])
 			}
 
 			if (g_scan_done == 0 || scan_time <= 0) {
-				RMC_LOG(RMC_CLIENT_TAG, "Device is not found\n", ret);
+				RMC_LOG(RMC_CLIENT_TAG, "Device is not found\n");
 				goto tester_done;
 			} else {
 				ret = ble_client_stop_scan();
@@ -1032,9 +1051,10 @@ int ble_tester_main(int argc, char *argv[])
 	}
 
 tester_done:
+#ifdef CONFIG_TIMER
 	ioctl(frt_fd, TCIOC_STOP, 0);
 	close(frt_fd);
-
+#endif
 	RMC_LOG(RMC_TAG, "done\n");
 	return 0;
 }
