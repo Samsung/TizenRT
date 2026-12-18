@@ -63,7 +63,7 @@
 #include <errno.h>
 #include <debug.h>
 
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <tinyara/fs/ioctl.h>
 
 /****************************************************************************

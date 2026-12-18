@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <strings.h>
-#include <tinyara/math.h>
+#include <tinyara/lib/math.h>
 
 #include <bluetooth/bluetooth.h>
 #include <bluetooth/bluetooth_internal.h>

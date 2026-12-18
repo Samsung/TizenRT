@@ -49,7 +49,7 @@
 #include <tinyara/fs/dirent.h>
 #include <tinyara/fs/fs.h>
 #include <tinyara/kmalloc.h>
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <tinyara/semaphore.h>
 
 #include <sys/stat.h>

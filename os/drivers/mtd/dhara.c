@@ -44,7 +44,7 @@
 #include <debug.h>
 #include <stdio.h>
 #include <tinyara/kmalloc.h>
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include "dhara/map.h"
 #include "dhara/nand.h"
 

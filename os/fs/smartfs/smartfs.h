@@ -64,7 +64,7 @@
 #include <stdbool.h>
 #include <semaphore.h>
 
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <tinyara/fs/fs.h>
 #include <tinyara/fs/smart.h>
 

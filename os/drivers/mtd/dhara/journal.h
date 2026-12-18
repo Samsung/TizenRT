@@ -36,7 +36,7 @@
 
 #include <stdint.h>
 #include "nand.h"
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 
 /* Number of bytes used by the journal checkpoint header. */
 #define DHARA_HEADER_SIZE		16

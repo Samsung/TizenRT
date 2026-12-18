@@ -73,7 +73,7 @@
 #include <tinyara/audio/i2s.h>
 #include <tinyara/audio/audio.h>
 #include <tinyara/audio/tas5749.h>
-#include <tinyara/math.h>
+#include <tinyara/lib/math.h>
 #include <math.h>
 #include <tinyara/i2c.h>
 
