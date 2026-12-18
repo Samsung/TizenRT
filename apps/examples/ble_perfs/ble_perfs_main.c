@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <tinyara/timer.h>
+#include <tinyara/timers/timer.h>
 #include <wifi_manager/wifi_manager.h>
 #include <ble_manager/ble_manager.h>
 #include <errno.h>

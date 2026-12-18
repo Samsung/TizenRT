@@ -30,7 +30,7 @@
 #include <pthread.h>
 #include <mqueue.h>
 #include <fcntl.h>
-#include <tinyara/timer.h>
+#include <tinyara/timers/timer.h>
 #include <ble_manager/ble_manager.h>
 
 #define RMC_TAG "\x1b[33m[BLE]\x1b[0m "
