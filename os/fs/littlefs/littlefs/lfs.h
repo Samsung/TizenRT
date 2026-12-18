@@ -29,7 +29,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "lfs_util.h"
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 
 #ifdef __cplusplus
 extern "C"

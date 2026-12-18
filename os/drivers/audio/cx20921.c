@@ -72,7 +72,7 @@
 #include <tinyara/audio/i2s.h>
 #include <tinyara/audio/audio.h>
 #include <tinyara/audio/cx20921.h>
-#include <tinyara/math.h>
+#include <tinyara/lib/math.h>
 #include <math.h>
 
 #include "cx20921.h"

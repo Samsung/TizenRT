@@ -65,7 +65,7 @@
 #include <debug.h>
 #include <tinyara/kmalloc.h>
 #include <tinyara/fs/ioctl.h>
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include "up_arch.h"
 #include "chip.h"
 #include "flash_api.h"
