@@ -21,75 +21,125 @@
 //***************************************************************************
 
 #include <tinyara/config.h>
+#include <atomic>
 #include <cstdio>
-#include <debug.h>
-#include <fcntl.h>
+#include <cstdlib>
+#include <limits.h>
 #include <errno.h>
 #include <unistd.h>
-#include <sys/ioctl.h>
-#include <tinyara/init.h>
-#include <tinyara/pm/pm.h>
+#include <tinyara/clock.h>
 #include <media/MediaPlayer.h>
-#include <media/MediaPlayerObserverInterface.h>
 #include <media/FileInputDataSource.h>
-#include <media/FileOutputDataSource.h>
 #include <media/MediaRecorder.h>
 #include <media/MediaRecorderObserverInterface.h>
 #include <media/BufferOutputDataSource.h>
 #include <media/voice/SpeechDetector.h>
-#include <media/voice/SpeechDetectorListenerInterface.h>
 #include <media/FocusManager.h>
 #include <media/stream_info.h>
-#include <audio/SoundManager.h>
-#include <iostream>
 #include <memory>
-#include <functional>
+#include <utility>
 
 using namespace std;
 using namespace media;
 using namespace media::stream;
 using namespace media::voice;
 
-media::voice::SpeechDetector *sd;
-
 static const char *filePath = "/tmp/record.pcm";
-uint8_t *gBuffer = NULL;
-uint32_t bufferSize = 0;
+static const char *referencePath = "/res/wakerec/0384.mp3";
 
-static bool isRecording = false;
-class WakeRec : public media::voice::SpeechDetectorListenerInterface,public FocusChangeListener,
-				public media::MediaRecorderObserverInterface, public media::MediaPlayerObserverInterface,
-				public std::enable_shared_from_this<WakeRec>
+static uint32_t nowTick()
+{
+	return static_cast<uint32_t>(clock_systimer());
+}
+
+static unsigned int ticksToMs(uint32_t ticks)
+{
+	return TICK2MSEC(ticks);
+}
+
+static void waitUntil(uint32_t startTick, unsigned int delayMs)
+{
+	unsigned int elapsedMs = ticksToMs(nowTick() - startTick);
+	while (elapsedMs < delayMs) {
+		usleep((delayMs - elapsedMs) * 1000);
+		elapsedMs = ticksToMs(nowTick() - startTick);
+	}
+}
+
+static bool parseDelay(const char *value, unsigned int &delayMs)
+{
+	char *end;
+	errno = 0;
+	const long ms = strtol(value, &end, 10);
+	if (errno || end == value || *end || ms < 0 || ms > INT_MAX / 1000) {
+		return false;
+	}
+	delayMs = static_cast<unsigned int>(ms);
+	return true;
+}
+
+class WakeRec : public MediaRecorderObserverInterface, public enable_shared_from_this<WakeRec>
 {
 public:
-	void onMicMute()
+	int runTimedTest(int model, unsigned int stopMs, unsigned int recordMs)
 	{
-		if (isRecording) {
-			/* already paused by framework, not required to stop.*/
-			mr.unprepare();
-			mr.destroy();
-			fclose(fp);
-			isRecording = false;
-			playRecordVoice();
+		if (mRunning.exchange(true)) {
+			printf("[wakerec] a test is already running\n");
+			return -1;
 		}
+
+		mSpeechDetector = SpeechDetector::instance();
+		/* Initialize the detector to load the model for recording. */
+		if (!mSpeechDetector->initKeywordDetect(16000, 1)) {
+			printf("#### [SD] init failed.\n");
+			mRunning.store(false);
+			return -1;
+		}
+		if (!mSpeechDetector->changeKeywordModel(model)) {
+			printf("#### [SD] model change failed.\n");
+			finishTimedTest();
+			return -1;
+		}
+
+		uint32_t playbackStartTick;
+		if (!playTimedReference(stopMs, playbackStartTick) || !startRecord(playbackStartTick, recordMs)) {
+			finishTimedTest();
+			return -1;
+		}
+		return 0;
 	}
+
 private:
 	MediaPlayer mp;
 	MediaRecorder mr;
 	shared_ptr<FocusRequest> mFocusRequest;
-	FILE *fp;
-	bool mPaused;
+	SpeechDetector *mSpeechDetector = nullptr;
+	FILE *fp = nullptr;
+	std::atomic<bool> mRunning{false};
+
+	void finishTimedTest()
+	{
+		mSpeechDetector->deinitKeywordDetect();
+		mRunning.store(false);
+	}
+
+	void finishRecord()
+	{
+		mr.unprepare();
+		mr.destroy();
+		if (fp) {
+			fclose(fp);
+			fp = nullptr;
+		}
+		finishTimedTest();
+	}
 
 	void onRecordFinished(media::MediaRecorder &mediaRecorder) override
 	{
 		printf("##################################\n");
 		printf("####      onRecordFinished    ####\n");
 		printf("##################################\n");
-		mr.unprepare();
-		mr.destroy();
-		fclose(fp);
-		isRecording = false;
-		playRecordVoice();
+		finishRecord();
 	}
 
 	void onRecordStopped(MediaRecorder& mediaRecorder, recorder_error_t errCode) override
@@ -97,179 +147,31 @@ private:
 		printf("##################################\n");
 		printf("####      onRecordStopped      ####\n");
 		printf("##################################\n");
-		mr.unprepare();
-		mr.destroy();
-		fclose(fp);
-		isRecording = false;
-		playRecordVoice();
+		finishRecord();
 	}
 
-	void onRecordBufferDataReached(media::MediaRecorder &mediaRecorder, std::shared_ptr<unsigned char> data, size_t size) override
+	void onRecordBufferDataReached(MediaRecorder &mediaRecorder, shared_ptr<unsigned char> data, size_t size) override
 	{
-		if (!isRecording) {
-			fp = fopen(filePath, "ab");
-			isRecording = true;
-		}
-		printf("###########################################\n");
-		printf("####      onRecordBufferDataReached    ####\n");
-		printf("###########################################\n");
-
-		short *sdata = (short *)data.get();
-		if (fp != NULL) {
-			int sz_written = fwrite(sdata, sizeof(short), size / 2, fp);
-			printf("\n********Size written to file= %d *********\n", sz_written);
-		}
-	}
-	
-	void onPlaybackFinished(media::MediaPlayer &mediaPlayer) override
-	{
-		printf("##################################\n");
-		printf("####    onPlaybackFinished    ####\n");
-		printf("##################################\n");
-
-		mp.unprepare();
-		mp.destroy();
-		mPaused = false;
-		auto &focusManager = FocusManager::getFocusManager();
-		focusManager.abandonFocus(mFocusRequest);
-
-		printf("##################################\n");
-		printf("####   Playback done!!        ####\n");
-		printf("##################################\n");
-
-		printf("###################################\n");
-		printf("#### Wait for wakeup triggered ####\n");
-		printf("###################################\n");
-
-		sd->startKeywordDetect();
-		/* Now that we finished playback, we can go to sleep */
-		sleep(3); //for test, add sleep.
-	}
-
-
-	void onPlaybackError(media::MediaPlayer &mediaPlayer, media::player_error_t error) override
-	{
-		printf("##################################\n");
-		printf("####      onPlaybackError     ####\n");
-		printf("##################################\n");
-	}
-
-	void onSpeechDetectionListener(media::voice::speech_detect_event_type_e event) override
-	{
-		printf("#### onSpeechDetectionListener\n");
-		if (event == SPEECH_DETECT_KD) {
-			/* take wakelock as soon as possible, and we hold it until we play recorded data */
-			printf("Event SPEECH_DETECT_KD\n");
-			printf("#### [SD] keyword detected.\n");
+		if (!fp) {
 			fp = fopen(filePath, "wb");
-			if (fp == NULL) {
-				printf("FILE OPEN FAILED\n");
+			if (!fp) {
+				printf("#### [MR] file open failed: %s\n", filePath);
 				return;
 			}
-
-			if (gBuffer) {
-				if (sd->getKeywordData(gBuffer) == true) {
-					/* consume buffer */
-					fwrite(gBuffer, 1, bufferSize, fp);	
-					printf("KD data extraction OK\n");
-				} else {
-					printf("kd data extraction failed\n");
-				}
-			}
-			fclose(fp);
-			sd->stopKeywordDetect();
-			startRecord();
-		} else if (event == SPEECH_DETECT_EPD) {
-			// do nothing
-		} else if (event == SPEECH_DETECT_NONE) {
-			printf("Event SPEECH_DETECT_NO_EPD\n");
-		} else {
-			printf("Event not valid\n");
 		}
+
+		size_t written = fwrite(data.get(), 1, size, fp);
+		printf("#### [MR] size written to file: %lu bytes\n", static_cast<unsigned long>(written));
 	}
 
-	void onFocusChange(int focusChange) override
-	{
-		player_result_t res;
-		printf("focusChange : %d mPaused : %d\n", focusChange, mPaused);
-		switch (focusChange) {
-		case FOCUS_GAIN:
-		case FOCUS_GAIN_TRANSIENT: {
-			if (mPaused) {
-				printf("it was paused, just start playback now\n");
-				res = mp.start();
-				if (res != PLAYER_OK) {
-					printf("player start failed res : %d\n", res);
-#ifdef PLAYER_SYNC_API_CALL
-					auto &focusManager = FocusManager::getFocusManager();
-					focusManager.abandonFocus(mFocusRequest);
-				} else {
-					mPaused = false;
-					printf("player start succeeded\n");
-#endif
-				}
-			} else {
-				auto source = std::move(unique_ptr<media::stream::FileInputDataSource>(new media::stream::FileInputDataSource(filePath)));
-				source->setSampleRate(16000);
-				source->setChannels(1);
-				source->setPcmFormat(media::AUDIO_FORMAT_TYPE_S16_LE);
-				mp.setDataSource(std::move(source));
-				mp.prepare();
-				mp.setVolume(10);
-				res = mp.start();
-				if (res != PLAYER_OK) {
-					printf("player start failed res : %d\n", res);
-#ifdef PLAYER_SYNC_API_CALL
-					auto &focusManager = FocusManager::getFocusManager();
-					focusManager.abandonFocus(mFocusRequest);
-				} else {
-					mPaused = false;
-					printf("player start succeeded\n");
-#endif
-				}
-			}
-		} break;
-		case FOCUS_LOSS: {
-			res = mp.stop();
-			if (res != PLAYER_OK) {
-				printf("player stop failed res : %d\n", res);
-			} else {
-				mPaused = false;
-				mp.unprepare();
-				mp.destroy();
-				printf("###################################\n");
-				printf("#### Wait for wakeup triggered ####\n");
-				printf("###################################\n");
-				sd->startKeywordDetect();
-			}
-			auto &focusManager = FocusManager::getFocusManager();
-			focusManager.abandonFocus(mFocusRequest); // call abandon focus when FOCUS_GAIN callback not required.
-		} break;
-		case FOCUS_LOSS_TRANSIENT: {
-			res = mp.pause(); //it will be played again
-			if (res != PLAYER_OK) {
-				printf("player pause failed res : %d\n", res);
-#ifdef PLAYER_SYNC_API_CALL
-			}
-			else {
-				mPaused = true;
-				printf("player pause succeeded\n");
-#endif
-			}
-		} break;
-		default: {
-		} break;
-		}
-	}
-
-	void startRecord(void)
+	bool startRecord(uint32_t playbackStartTick, unsigned int recordMs)
 	{
 		media::recorder_result_t mret = mr.create();
 		if (mret == media::RECORDER_OK) {
 			printf("#### [MR] create succeeded.\n");
 		} else {
 			printf("#### [MR] create failed.\n");
-			return;
+			return false;
 		}
 
 		mret = mr.setDataSource(std::unique_ptr<media::stream::BufferOutputDataSource>(
@@ -278,7 +180,8 @@ private:
 			printf("#### [MR] setDataSource succeeded.\n");
 		} else {
 			printf("#### [MR] setDataSource failed.\n");
-			return;
+			mr.destroy();
+			return false;
 		}
 
 		mret = mr.setObserver(shared_from_this());
@@ -286,105 +189,123 @@ private:
 			printf("#### [MR] setObserver succeeded.\n");
 		} else {
 			printf("#### [MR] setObserver failed.\n");
-			return;
+			mr.destroy();
+			return false;
 		}
 
 		if (mr.setDuration(7) == RECORDER_ERROR_NONE && mr.prepare() == RECORDER_ERROR_NONE) {
 			printf("#### [MR] prepare succeeded.\n");
 		} else {
 			printf("#### [MR] prepare failed.\n");
-			return;
+			mr.destroy();
+			return false;
 		}
 
+		waitUntil(playbackStartTick, recordMs);
+		const uint32_t requestTick = nowTick();
 		mret = mr.start();
-		if( mret != RECORDER_OK) {
+		printf("[wakerec] record request: +%u ms (target %u ms), tick=%lu\n",
+			ticksToMs(requestTick - playbackStartTick), recordMs, static_cast<unsigned long>(requestTick));
+		if (mret != RECORDER_OK) {
 			printf("#### [MR] start error!! ret : %d\n", mret);
-		} else {
-			printf("#### [MR] start succeeded.\n");
+			mr.unprepare();
+			mr.destroy();
+			return false;
 		}
+		printf("#### [MR] start succeeded.\n");
+		return true;
 	}
 
-	void playRecordVoice(void)
+	bool playTimedReference(unsigned int stopMs, uint32_t &playbackStartTick)
 	{
-		mp.create();
-		mp.setObserver(shared_from_this());
-		stream_info_t *info;
-		stream_info_create(STREAM_TYPE_MEDIA, &info);
-		auto deleter = [](stream_info_t *ptr) { stream_info_destroy(ptr); };
-		auto stream_info = std::shared_ptr<stream_info_t>(info, deleter);
-		mFocusRequest = FocusRequest::Builder()
-							.setStreamInfo(stream_info)
-							.setFocusChangeListener(shared_from_this())
-							.build();
-		mp.setStreamInfo(stream_info);
-		auto &focusManager = FocusManager::getFocusManager();
-		printf("mp : %x request focus!!\n", &mp);
-		focusManager.requestFocus(mFocusRequest);
+		auto streamInfo = requestPlaybackFocus();
+		if (!streamInfo) {
+			return false;
+		}
+
+		auto &focus = FocusManager::getFocusManager();
+		const uint32_t focusStartTick = nowTick();
+		while (focus.getStreamFocusState(streamInfo->id) != STREAM_FOCUS_STATE_ACQUIRED &&
+			   ticksToMs(nowTick() - focusStartTick) < 1000) {
+			usleep(1000);
+		}
+
+		bool prepared = false;
+		bool stopped = false;
+		if (focus.getStreamFocusState(streamInfo->id) == STREAM_FOCUS_STATE_ACQUIRED) {
+			auto source = unique_ptr<FileInputDataSource>(new FileInputDataSource(referencePath));
+			prepared = mp.setDataSource(std::move(source)) == PLAYER_OK && mp.prepare() == PLAYER_OK;
+		}
+
+		if (prepared && mp.start() == PLAYER_OK) {
+			playbackStartTick = nowTick();
+			waitUntil(playbackStartTick, stopMs);
+			const uint32_t requestTick = nowTick();
+			stopped = mp.stop() == PLAYER_OK;
+			printf("[wakerec] playback start tick=%lu, stop request: +%u ms (target %u ms), tick=%lu\n",
+				static_cast<unsigned long>(playbackStartTick), ticksToMs(requestTick - playbackStartTick),
+				stopMs, static_cast<unsigned long>(requestTick));
+		}
+
+		if (prepared && mp.unprepare() != PLAYER_OK) {
+			stopped = false;
+		}
+		focus.abandonFocus(mFocusRequest);
+		mFocusRequest.reset();
+		const bool destroyed = mp.destroy() == PLAYER_OK;
+		if (!stopped || !destroyed) {
+			printf("[wakerec] timed playback failed: %s\n", referencePath);
+			return false;
+		}
+		return true;
+	}
+
+	shared_ptr<stream_info_t> requestPlaybackFocus()
+	{
+		if (mp.create() != PLAYER_OK) {
+			printf("[wakerec] player create failed\n");
+			return nullptr;
+		}
+
+		stream_info_t *info = nullptr;
+		if (stream_info_create(STREAM_TYPE_MEDIA, &info) != 0) {
+			printf("[wakerec] stream info create failed\n");
+			mp.destroy();
+			return nullptr;
+		}
+		auto streamInfo = std::shared_ptr<stream_info_t>(info, stream_info_destroy);
+		FocusRequest::Builder builder;
+		builder.setStreamInfo(streamInfo);
+		mFocusRequest = builder.build();
+
+		auto &focus = FocusManager::getFocusManager();
+		if (mp.setStreamInfo(streamInfo) != PLAYER_OK ||
+			focus.requestFocus(mFocusRequest) != FOCUS_REQUEST_SUCCESS) {
+			printf("[wakerec] focus request failed\n");
+			mFocusRequest.reset();
+			mp.destroy();
+			return nullptr;
+		}
+		return streamInfo;
 	}
 };
 
 static shared_ptr<WakeRec> wakerecObj = make_shared<WakeRec>();
-static void WakerecVolumeChangedListener(stream_policy_t policy, int8_t volume)
-{
-	printf("WakerecVolumeChangedListener called with volume :%d, policy : %d\n",volume, policy);
-	if (volume == AUDIO_DEVICE_MUTE_VALUE) {
-		if (policy == STREAM_TYPE_VOICE_RECORD) {
-			printf("Mic is muted\n");
-			wakerecObj->onMicMute();
-		} else {
-			printf("Speaker is muted\n");
-		}
-	} else if (policy == STREAM_TYPE_VOICE_RECORD) {
-		printf("Mic unmuted\n");
-		if (volume != AUDIO_DEVICE_UNMUTE_VALUE) {
-			printf("Input gain changed to %d\n", volume);
-		}
-	} else {
-		printf("Speaker unmuted\n");
-		printf("Speaker volume changed to %d\n", volume);
-	}
-}
-
 extern "C" {
 int wakerec_main(int argc, char *argv[])
 {
 	printf("wakerec_main Entry\n");
-	if (argc != 2) {
-		printf("invalid input\n");
-		printf("Usage : wakerec [model]\n");
+	unsigned int stopMs = 20;
+	unsigned int recordMs = 400;
+	if (argc < 2 || argc > 4 ||
+		(argc > 2 && !parseDelay(argv[2], stopMs)) ||
+		(argc > 3 && !parseDelay(argv[3], recordMs)) ||
+		recordMs < stopMs) {
+		printf("Usage: wakerec <model> [stop_ms] [record_ms]\n");
 		printf("model 0 is 'hi bixby' model 1 is 'bixby'\n");
 		return -1;
 	}
 
-	sd = media::voice::SpeechDetector::instance();
-	int model = atoi(argv[1]);
-	
-	if (!sd->initKeywordDetect(16000, 1)) {
-		printf("#### [SD] init failed.\n");
-		return 0;
-	}
-	sd->changeKeywordModel(model);
-	sd->addListener(wakerecObj);
-
-	printf("###################################\n");
-	printf("#### Wait for wakeup triggered ####\n");
-	printf("###################################\n");
-
-	if (sd->getKeywordBufferSize(&bufferSize) == true) {
-		printf("KD buffer size %d\n", bufferSize);
-		gBuffer = new uint8_t[bufferSize];
-		if (!gBuffer) {
-			printf("memory allocation failed\n");
-		}
-	}
-	addVolumeStateChangedListener(WakerecVolumeChangedListener);
-	sd->startKeywordDetect();
-
-	while (1) {
-		sleep(67);
-	}
-	delete[] gBuffer;
-	gBuffer = NULL;
-	return 0;
+	return wakerecObj->runTimedTest(atoi(argv[1]), stopMs, recordMs);
 }
 }
