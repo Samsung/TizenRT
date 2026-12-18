@@ -19,7 +19,7 @@
 /// @file tc_rammtd.c
 /// @brief Test rejection of undersized RAM MTD regions
 #include <tinyara/config.h>
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include "tc_internal.h"
 
 static void tc_driver_rammtd_small_region(void)

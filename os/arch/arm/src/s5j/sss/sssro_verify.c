@@ -27,7 +27,7 @@
 #include <errno.h>
 
 #include <tinyara/fs/fs.h>
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 #include <tinyara/fs/ioctl.h>
 
 #include "isp_custom.h"
