@@ -485,8 +485,12 @@ void board_late_initialize(void)
 	}
 #endif	
 
-#ifdef CONFIG_AMEBASMART_WIFI
-	/* Enable IPC buffered print */
+#if defined(CONFIG_AMEBASMART_WIFI) && defined(CONFIG_AMEBASMART_BLE)
+	/* Enable IPC buffered print.  The host-side consumer of the NP log
+	 * channel (inic_ipc_print_int_hdl / ipc_print_table / km4 log task)
+	 * is built only with BLE enabled; enabling the producer without the
+	 * consumer deadlocks the NP core during IPC_API_WIFI_ON.
+	 */
 	inic_ipc_buffered_printf_set_np_enable(1);
 #endif
 
