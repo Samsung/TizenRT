@@ -1,5 +1,8 @@
 /* == "version" + "Realtek git version" + "compile date" + "compile time" == */
 
+== version d251a868a5 2026/12/21-13:03:12 ==
+1. Remove shell register in KM0/KM4
+
 == version 7283bf5eed 2026/10/07-16:43:55 ==
 1. Fix CSI crash caused by race between CSI disable and CSI packet processing
 
