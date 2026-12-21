@@ -1083,7 +1083,7 @@ static void itc_wifimanager_get_connected_config_p(void)
 		printf("CYPTO TYPE: %d\n", apconfig.ap_crypto_type);
 		printf("====================================\n");
 	}
-	if (((strncmp(apconfig.ssid, TEST_SSID, strnlen(TEST_SSID)) != 0)) 
+	if (((strncmp(apconfig.ssid, TEST_SSID, strlen(TEST_SSID)) != 0)) 
 			|| (apconfig.ap_auth_type !=  TEST_AUTH_TYPE)
 			|| (apconfig.ap_crypto_type != TEST_CRYPTO_TYPE)) {
 		printf("\nConfig Mismatch nRet = %d \n", nRet);
