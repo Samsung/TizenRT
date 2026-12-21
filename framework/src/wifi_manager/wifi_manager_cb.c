@@ -53,7 +53,9 @@ static wifi_manager_result_e _convert_scan_info(wifi_manager_scan_info_s **wm_sc
 /*
  * Global variable
  */
-static wifimgr_cb_handler_s g_cb_handler;
+static wifimgr_cb_handler_s g_cb_handler = {
+	.lock = PTHREAD_MUTEX_INITIALIZER,
+};
 
 /*
  * Private function
