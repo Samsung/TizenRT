@@ -243,6 +243,10 @@ wifi_manager_result_e wifi_manager_scan_multi_aps(wifi_manager_scan_multi_config
 {
 	NET_LOGI(TAG, "--> %s %d\n", __FUNCTION__, __LINE__);
 	if (configs) {
+		if (configs->scan_ap_config_count > WIFIMGR_SPECIFIC_SCAN_AP_CNT) {
+			WIFIADD_ERR_RECORD(ERR_WIFIMGR_INVALID_ARGUMENTS);
+			return WIFI_MANAGER_INVALID_ARGS;
+		}
 		for (int i = 0; i < configs->scan_ap_config_count; i++) {
 			wifi_manager_scan_config_s *config = &configs->ap_configs[i];
 			if (config->ssid_length > WIFIMGR_SSID_LEN) {
