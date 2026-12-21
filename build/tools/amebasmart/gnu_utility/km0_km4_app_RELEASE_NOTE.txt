@@ -1,5 +1,11 @@
 /* == "version" + "Realtek git version" + "compile date" + "compile time" == */
 
+== version 9a9e4446dd 2026/12/21-13:10:11 ==
+1. read OTP to check if HW IWDG is enabled, if disable we will enable SW IWDG so that as to prevent KM0 from hanging.
+2. up_print_iwdg_status: HW IWDG is enabled  and [MAIN-I] HW IWDG refresh on! when HW IWDG is enabled.
+3. up_print_iwdg_status: SW IWDG is enabled and [MAIN-I] SW IWDG refresh on! when SW IWDG is enable.
+4. timeout for SW IWDG is also 4s, same as HW IWDG.
+
 == version d251a868a5 2026/12/21-13:03:12 ==
 1. Remove shell register in KM0/KM4
 
