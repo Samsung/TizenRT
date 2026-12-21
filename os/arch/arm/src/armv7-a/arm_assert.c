@@ -149,7 +149,7 @@ extern int g_irq_num[CONFIG_SMP_NCPUS];
 /****************************************************************************
  * Public Variables
  ****************************************************************************/
-char assert_info_str[CONFIG_STDIO_BUFFER_SIZE] = { '\0', };
+char assert_info_str[ASSERT_INFO_STR_SIZE] = { '\0', };
 
 /****************************************************************************
  * Private Data
@@ -157,6 +157,14 @@ char assert_info_str[CONFIG_STDIO_BUFFER_SIZE] = { '\0', };
 
 /* Variable to check the recursive abort */
 static int state = NORMAL_STATE;
+
+#ifdef CONFIG_ARCH_STACKDUMP
+/* Register context saved at assert time, one per CPU.
+ * Used when the assert is raised in task context, where there is no
+ * exception frame (CURRENT_REGS) to refer to.
+ */
+static uint32_t g_assert_regs[CONFIG_SMP_NCPUS][XCPTCONTEXT_REGS];
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -309,7 +317,7 @@ static void print_stack_dump(uint32_t sp, uint32_t stackbase, uint32_t stacksize
 			lldbg("ERROR: USR stack = 0x%08x - 0x%08x\n", stackbase - stacksize + 1, stackbase);
 		}
 
-		lldbg("Wrong Stack pointer %08x: %08x %08x %08x %08x %08x %08x %08x %08x\n", sp, *((uint32_t *) sp + 0), *((uint32_t *) sp + 1), *((uint32_t *) sp + 2), ((uint32_t *) sp + 3), *((uint32_t *) sp + 4), ((uint32_t *) sp + 5), ((uint32_t *) sp + 6), ((uint32_t *) sp + 7));
+		lldbg("Wrong Stack pointer %08x: %08x %08x %08x %08x %08x %08x %08x %08x\n", sp, *((uint32_t *) sp + 0), *((uint32_t *) sp + 1), *((uint32_t *) sp + 2), *((uint32_t *) sp + 3), *((uint32_t *) sp + 4), *((uint32_t *) sp + 5), *((uint32_t *) sp + 6), *((uint32_t *) sp + 7));
 		if (is_irq_assert) {
 #if CONFIG_ARCH_INTERRUPTSTACK > 7
 			lldbg("IRQ stack dump:\n");
@@ -359,7 +367,17 @@ static void up_dumpstate(struct tcb_s *fault_tcb, uint32_t asserted_location)
 		if (CURRENT_REGS) {
 			fault_tcb->xcp.regs = (uint32_t *)CURRENT_REGS;
 		} else {
-			up_saveusercontext(fault_tcb->xcp.regs);
+			/* xcp.regs of a running task still points to where its context
+			 * was saved last time (the initial frame at the top of the stack
+			 * or the frame of the last context switch), which is inside the
+			 * stack area the task is using now. Saving the context through
+			 * that pointer overwrites live stack frames, so save it to a
+			 * dedicated buffer and let xcp.regs point to the buffer.
+			 */
+			uint32_t *regs = g_assert_regs[this_cpu()];
+
+			up_saveusercontext(regs);
+			fault_tcb->xcp.regs = regs;
 		}
 #ifdef CONFIG_APP_BINARY_SEPARATION
 	}
@@ -479,6 +497,10 @@ void check_heap_corrupt(struct tcb_s *fault_tcb)
 			lldbg_noarg("===========================================================\n");
 			lldbg_noarg("Checking app %d heap for corruption \n",index);
 			lldbg_noarg("===========================================================\n");
+			if ((BIN_STATE(index) != BINARY_LOADED && BIN_STATE(index) != BINARY_RUNNING) || BIN_LOADINFO(index) == NULL) {
+				lldbg_noarg("App %d is not loaded (state %d, binp %p), skip\n", index, BIN_STATE(index), BIN_LOADINFO(index));
+				continue;
+			}
 			struct mm_heap_s *app_heap = BIN_BINARY_HEAP_PTR(index);
 			lldbg_noarg("mm_holder: %d\n", app_heap->mm_holder);
 			mm_check_heap_corruption(app_heap);

@@ -114,6 +114,7 @@ int binary_manager_register_state_changed_callback(binmgr_statecb_t handler, voi
 {
 	int ret;
 	struct sigaction act;
+	struct sigaction oldact;
 	binmgr_cb_t *callback;
 	binmgr_request_t request_msg;
 	binmgr_statecb_response_t response_msg;
@@ -136,7 +137,7 @@ int binary_manager_register_state_changed_callback(binmgr_statecb_t handler, voi
 	sigemptyset(&act.sa_mask);
 	sigaddset(&act.sa_mask, SIGBM_STATE);
 
-	ret = sigaction(SIGBM_STATE, &act, NULL);
+	ret = sigaction(SIGBM_STATE, &act, &oldact);
 	if (ret == (int)SIG_ERR) {
 		bmdbg("Failed to set signal handler\n");
 		free(callback);
@@ -147,7 +148,9 @@ int binary_manager_register_state_changed_callback(binmgr_statecb_t handler, voi
 
 	ret = binary_manager_set_request(&request_msg, BINMGR_REGISTER_STATECB, callback);
 	if (ret < 0) {
-		return BINMGR_COMMUNICATION_FAIL;
+		bmdbg("Failed to set request msg %d\n", ret);
+		ret = BINMGR_COMMUNICATION_FAIL;
+		goto errout_with_cleanup;
 	}
 
 	ret = binary_manager_send_request(&request_msg);
@@ -157,18 +160,26 @@ int binary_manager_register_state_changed_callback(binmgr_statecb_t handler, voi
 	}
 
 	ret = binary_manager_receive_response(&response_msg, sizeof(binmgr_statecb_response_t));
-	if (ret == BINMGR_OK) {
-		return response_msg.result;
+	if (ret != BINMGR_OK) {
+		bmdbg("Failed to receive response msg %d\n", ret);
+		goto errout_with_cleanup;
 	}
-	bmdbg("Failed to receive response msg %d\n", ret);
+
+	if (response_msg.result != BINMGR_OK) {
+		bmdbg("Failed to register callback %d\n", response_msg.result);
+		/* The kernel keeps cb_info only on success, so release it here. */
+		ret = response_msg.result;
+		goto errout_with_cleanup;
+	}
+
+	return BINMGR_OK;
 
 errout_with_cleanup:
-	act.sa_handler = SIG_DFL;
-	(void)sigaction(SIGBM_STATE, &act, NULL);
-
+	/* Restore the previous handler so that an earlier registration keeps working. */
+	(void)sigaction(SIGBM_STATE, &oldact, NULL);
 	free(callback);
 
-	return BINMGR_COMMUNICATION_FAIL;
+	return ret;
 }
 
 int binary_manager_unregister_state_changed_callback(void)

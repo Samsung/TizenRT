@@ -137,10 +137,12 @@ int _trwifi_handle_command(struct netdev *dev, lwnl_req cmd)
 		return ND_NETOPS(dev, ifup(dev));
 	}
 	case LWNL_REQ_WIFI_DEINIT: {
-		/* DEINIT is used only for reset (deinit + reinit). Reinit does not call
-		 * INIT (ifup), so skip ifdown here to keep the netif link-up flag. */
-		//return ND_NETOPS(dev, ifdown(dev));
+#ifndef CONFIG_ARCH_BOARD_RTL8730E
+		return ND_NETOPS(dev, ifdown(dev));
+#else
+		/* RTL8730E skips INIT on reset, so keep the link up. */
 		return 0;
+#endif
 	}
 	default:
 		break;

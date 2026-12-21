@@ -91,7 +91,6 @@ int http_separate_header(const char *src, int *method, char *url, int *httpver)
 	url_start = divide[0] + 1;
 	url_length = divide[1] - url_start;
 
-	/* url must keep one byte for its NUL terminator */
 	if (url_length <= 0 || url_length >= HTTP_CONF_MAX_REQUEST_HEADER_URL_LENGTH) {
 		HTTP_LOGE("Error: Invalid url length!!\n");
 		return HTTP_ERROR;
@@ -193,7 +192,6 @@ int http_separate_keyvalue(const char *src, char *key, char *value)
 	}
 
 	for (i = value_position; i < src_len; i++) {
-		/* value must keep one byte for its NUL terminator */
 		if ((i - value_position) >= HTTP_CONF_MAX_VALUE_LENGTH - 1) {
 			HTTP_LOGE("Error: The value length is over the value buffer size.\n");
 			return HTTP_ERROR;

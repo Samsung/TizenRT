@@ -348,9 +348,16 @@ static void tc_memory_safety_with_mqueue(void)
 	g_exit = 1;
 	
 #ifndef CONFIG_DISABLE_SIGNALS
+	/* The receiver has lower priority than the sender, so some messages may
+	 * still remain in the queue.  Wait a bit to let the receiver get them
+	 * all and block on the empty queue.
+	 */
+
+	usleep(HALF_SECOND_USEC_USEC);
+
 	/* Wake up the receiver thread with a signal */
 
-	pthread_kill(receiver, 9);
+	pthread_kill(receiver, SIGUSR1);
 
 	/* Wait a bit to see if the thread exits on its own */
 

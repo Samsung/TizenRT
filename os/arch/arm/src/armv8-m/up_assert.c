@@ -157,7 +157,7 @@ extern int g_irq_nums[3];
 /****************************************************************************
  * Public Variables
  ****************************************************************************/
-char assert_info_str[CONFIG_STDIO_BUFFER_SIZE] = {'\0', };
+char assert_info_str[ASSERT_INFO_STR_SIZE] = {'\0', };
 
 /****************************************************************************
  * Private Data
@@ -290,8 +290,8 @@ static void print_stack_dump(uint32_t sp, uint32_t stackbase, uint32_t stacksize
 	if (is_sp_corrupt) {
 		lldbg("ERROR: Stack pointer is not within any of the allocated stack\n");
 		lldbg("Wrong Stack pointer %08x: %08x %08x %08x %08x %08x %08x %08x %08x\n",
-		sp, *((uint32_t *)sp + 0), *((uint32_t *)sp + 1), *((uint32_t *)sp + 2), ((uint32_t *)sp + 3),
-		*((uint32_t *)sp + 4), ((uint32_t *)sp + 5), ((uint32_t *)sp + 6), ((uint32_t *)sp + 7));
+		sp, *((uint32_t *)sp + 0), *((uint32_t *)sp + 1), *((uint32_t *)sp + 2), *((uint32_t *)sp + 3),
+		*((uint32_t *)sp + 4), *((uint32_t *)sp + 5), *((uint32_t *)sp + 6), *((uint32_t *)sp + 7));
 
 		/* Since SP is corrupted, we dont know which stack was being used.
 		 * So, dump all the available stacks.

@@ -81,4 +81,9 @@ while test $# -gt 0; do
 	esac
 	shift
 done
+
+if [ ! -f "${TIZENRT_BIN}" ]; then
+	echo "Error!! ${TIZENRT_BIN} is not found."
+	exit 1
+fi
 ota_crc

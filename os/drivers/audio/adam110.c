@@ -941,6 +941,10 @@ static int adam110_process_event(FAR struct adam110_dev_s *priv)
 			}
 			retry = SEAMLESS_RETRY_COUNT;
 
+			const uint32_t remaining = ADAM110_KEYWORD_DATA_SIZE - priv->keyword_bytes_left;
+			if (data_size > remaining) {
+				data_size = remaining;
+			}
 			memcpy(&priv->keyword_buffer[priv->keyword_bytes_left], s_temp_chunk, data_size);
 			priv->keyword_bytes_left += data_size;
 

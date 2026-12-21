@@ -4,8 +4,12 @@ menuconfig WIFI_CSI
 	bool "CSI Support"
 	default n
 	select DEBUG_WIFICSI
+	depends on !ARCH_BOARD_BK7239N || WIFI_CSI_EN
 	---help---
 		Enable support for WIFI CSI driver.
+
+comment "Enable Wifi CSI in the Bk_Wifi menu (WIFI_CSI_EN) to enable CSI Support on BK7239N"
+	depends on ARCH_BOARD_BK7239N && !WIFI_CSI_EN
 
 if WIFI_CSI
 
@@ -15,21 +19,19 @@ config WIFICSI_CUSTOM_DEV_PATH
 
 comment "CSI Devices"
 
-choice
-	prompt "Choose CSI device"
-	default WIFI_CSI_RTL8730E
-	---help---
-		WIFI_CSI_RTL8730E for aidual chip
-		/* Will support more in future like shown below */
-		/* WIFI_CSI_RTL8721CSM for tp1x chip */
-
+comment "Realtek RTL8730E CSI driver enabled"
+	depends on ARCH_BOARD_RTL8730E
 
 config WIFI_CSI_RTL8730E
-	bool "WIFI_CSI_RTL8730E Driver"
-	---help---
-		Enable CSI Driver, WIFI_CSI_RTL8730E.
+	bool
+	default y if ARCH_BOARD_RTL8730E
 
-endchoice
+comment "Beken BK7239N CSI adapter enabled"
+	depends on ARCH_BOARD_BK7239N
+
+config BK_WIFI_CSI_ADAPTER
+	bool
+	default y if ARCH_BOARD_BK7239N
 
 endif # WIFI_CSI
 endmenu
