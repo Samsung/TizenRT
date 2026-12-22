@@ -32,7 +32,7 @@
 #include <errno.h>
 #include <string.h>
 
-#include <tinyara/fs/mtd.h>
+#include <tinyara/mtd/mtd.h>
 
 /****************************************************************************
  * Pre-processor Definitions

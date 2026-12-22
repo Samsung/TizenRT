@@ -426,8 +426,8 @@ static ssize_t romfs_read(FAR struct file *filep, FAR char *buffer,
 		/* Get the first sector and index to read from. */
 
 		offset    = rf->rf_startoffset + filep->f_pos;
-		sector    = SEC_NSECTORS(rm, offset);
-		sectorndx = offset & SEC_NDXMASK(rm);
+		sector    = ROMFS_DEVSECTOR(rm, offset);
+		sectorndx = ROMFS_DEVNDX(rm, offset);
 
 		/* Check if the user has provided a buffer large enough to
 		 * hold one or more complete sectors -AND- the read is
@@ -1076,6 +1076,12 @@ static int romfs_bind(FAR struct inode *blkdriver, FAR const void *data,
 
 	nxrmutex_init(&rm->rm_lock);  /* Initialize the mutex that controls access */
 	rm->rm_blkdriver = blkdriver; /* Save the block driver reference */
+
+	if (data != NULL) {
+		rm->rm_headersize = (uint32_t)(uintptr_t)data;
+	} else {
+		rm->rm_headersize = 0;
+	}
 
 	/* Get the hardware configuration and setup buffering appropriately */
 

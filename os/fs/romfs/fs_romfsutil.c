@@ -188,7 +188,7 @@ static int16_t romfs_devcacheread(FAR struct romfs_mountpt_s *rm,
 	 * this then we do nothing.
 	 */
 
-	sector = SEC_NSECTORS(rm, offset);
+	sector = ROMFS_DEVSECTOR(rm, offset);
 	if (rm->rm_cachesector != sector) {
 		/* Check the access mode */
 
@@ -197,7 +197,7 @@ static int16_t romfs_devcacheread(FAR struct romfs_mountpt_s *rm,
 			 * address space.
 			 */
 
-			rm->rm_buffer = rm->rm_xipbase + SEC_ALIGN(rm, offset);
+			rm->rm_buffer = rm->rm_xipbase + ROMFS_DEVALIGN(rm, offset);
 		} else {
 			/* In non-XIP mode, we will have to read the new sector. */
 
@@ -214,7 +214,7 @@ static int16_t romfs_devcacheread(FAR struct romfs_mountpt_s *rm,
 
 	/* Return the offset */
 
-	return offset & SEC_NDXMASK(rm);
+	return ROMFS_DEVNDX(rm, offset);
 }
 
 /****************************************************************************
@@ -714,17 +714,18 @@ int romfs_fsconfigure(FAR struct romfs_mountpt_s *rm)
 
 	/* Verify the magic number at that identifies this as a ROMFS filesystem */
 
-	if (memcmp(rm->rm_buffer, ROMFS_VHDR_MAGIC, ROMFS_VHDR_SIZE) != 0) {
+	if (memcmp(&rm->rm_buffer[ndx + ROMFS_VHDR_ROM1FS], ROMFS_VHDR_MAGIC,
+		           ROMFS_VHDR_SIZE) != 0) {
 		return -EINVAL;
 	}
 
 	/* Then extract the values we need from the header and return success */
 
-	rm->rm_volsize    = romfs_devread32(rm, ROMFS_VHDR_SIZE);
+	rm->rm_volsize    = romfs_devread32(rm, ndx + ROMFS_VHDR_SIZE);
 
 	/* The root directory entry begins right after the header */
 
-	name              = (FAR const char *)&rm->rm_buffer[ROMFS_VHDR_VOLNAME];
+	name              = (FAR const char *)&rm->rm_buffer[ndx + ROMFS_VHDR_VOLNAME];
 #ifdef CONFIG_FS_ROMFS_CACHE_NODE
 	ndx               = romfs_cachenode(rm, ROMFS_ALIGNUP(ROMFS_VHDR_VOLNAME +
 	                                                      strlen(name) + 1),

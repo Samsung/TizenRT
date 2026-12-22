@@ -62,6 +62,7 @@
 #include <signal.h>
 #include <errno.h>
 #include <tinyara/crc16.h>
+#include <tinyara/crc32.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 
@@ -134,8 +135,8 @@ static int write_random_data_file(int fd, size_t bufsize)
 {
 	int ret;
 	int data_len = bufsize - sizeof(g_buf.crc);
-
 	for (int i = 0; i < TEST_WRITECOUNT; i++) {
+
 		memset(g_buf.data, 0xff, data_len);
 		make_random_chars(g_buf.data, data_len);
 
@@ -258,13 +259,13 @@ static int create_file(char *path, ssize_t bufsize, file_type_t type)
 	} else {
 		ret = write_text_file(fd, bufsize);
 	}
-		
+
 	if (ret != OK) {
 		printf("write failed path : %s ret : %d bufsize : %d\n", path, ret, bufsize);
 		goto error_with_fd;
 	}
 	ret = OK;
-	
+
 error_with_fd:
 	close(fd);
 	printf("Created file path : %s ret : %d\n", path, ret);
@@ -352,6 +353,9 @@ static int init_main_system_file(char *path, ssize_t bufsize, file_type_t type)
 	system_file sfile, sfile_sample;
 	bool is_exist, is_crc_correct;
 
+	memset(&sfile, 0, sizeof(system_file));
+	memset(&sfile_sample, 0, sizeof(system_file));
+
 	if (system_file_is_exist(path, &is_exist, &file_size) == SYSTEM_SUCCESS) {
 		if (!is_exist) {
 			goto create_system_file;
@@ -365,7 +369,7 @@ static int init_main_system_file(char *path, ssize_t bufsize, file_type_t type)
 			} else {
 				if (system_file_crc_check(path, &is_crc_correct) == SYSTEM_SUCCESS && is_crc_correct) {
 					return OK;
-				} 
+				}
 				printf("sample crc is invalid, create system file again, path: %s\n", path);
 				if (system_file_delete(path) != SYSTEM_SUCCESS) {
 					printf("fail sample system_file_delete() path: %s, errno : %d\n", path, errno);
@@ -414,13 +418,17 @@ create_system_file:
 		return ERROR;
 	}
 error_with_2:
-	if (system_file_close(&sfile_sample) != SYSTEM_SUCCESS) {
+	if (sfile_sample.fp && system_file_close(&sfile_sample) != SYSTEM_SUCCESS) {
+		printf("fail sample system_file_close() path: %s, errno : %d\n", path, errno);
 		ret = ERROR;
 	}
+	sfile_sample.fp = NULL;
 error_with_1:
-	if (system_file_close(&sfile) != SYSTEM_SUCCESS) {
+	if (sfile.fp && system_file_close(&sfile) != SYSTEM_SUCCESS) {
+		printf("fail main system_file_close() path: %s, errno : %d\n", path, errno);
 		ret = ERROR;
 	}
+	sfile.fp = NULL;
 	return ret;
 }
 
@@ -442,7 +450,7 @@ static int create_sample_text_file(void)
 			printf("Failed to unlink old sample file %s, ret : %d, errno : %d\n", SAMPLE_TXT_FILE, ret, errno);
 			return ERROR;
 		}
-	}	
+	}
 
 	fd_sample = open(SAMPLE_TXT_FILE, O_CREAT | O_WROK);
 	if (fd_sample < 0) {
@@ -469,7 +477,7 @@ error_with_fd_sample:
 	return ret;
 }
 
-static int create_sample_system_file(char *path, ssize_t bufsize) 
+static int create_sample_system_file(char *path, ssize_t bufsize)
 {
 	int ret = OK;
 	int file_size;
@@ -489,7 +497,7 @@ static int create_sample_system_file(char *path, ssize_t bufsize)
 			} else {
 				if (system_file_crc_check(path, &is_crc_correct) == SYSTEM_SUCCESS && is_crc_correct) {
 					return OK;
-				} 
+				}
 				printf("sample crc is invalid, create system file again, path: %s\n", path);
 				if (system_file_delete(path) != SYSTEM_SUCCESS) {
 					printf("fail sample system_file_delete() path: %s, errno : %d\n", path, errno);
@@ -529,7 +537,7 @@ static int verify_file(char *path, int bufsize, int *index, file_type_t type)
 	int ret;
 	off_t size;
 	struct stat st;
-	
+
 	fd = open(path, O_RDWR);
 	if (fd < 0) {
 		if (errno == ENOENT) {
@@ -537,7 +545,7 @@ static int verify_file(char *path, int bufsize, int *index, file_type_t type)
 			*index = FILE_CHUNK_NO_INDEX;
 			return OK;
 		}
-		
+
 		printf("Unable to open file : %s for verifying, errno : %d\n", path, errno);
 		return ERROR;
 	}
@@ -548,7 +556,7 @@ static int verify_file(char *path, int bufsize, int *index, file_type_t type)
 	if (((*index) > 0) && ((*index) < TEST_WRITECOUNT)) {
 		/* truncate current file to include valid data only */
 		size = (*index) * bufsize;
-		
+
 		ret = lseek(fd, 0, SEEK_SET);
 		if (ret != 0) {
 			printf("Verify_file : %s, seek to 0 failed, ret : %d, errno : %d\n", path, ret, errno);
@@ -594,7 +602,7 @@ static int recovery_file(char *src, char* backup, char* backup_dir, int bufsize,
 	off_t offset;
 	off_t start_offset;
 	int filesize;
-	
+
 	printf("Recovering file src : %s idx : %d\n", src, idx);
 	/* If index is FILE_CHUNK_NO_INDEX, There is no tested file, so just rollback backup file
 	 * If index is 0, we should recovery whole of data from back up file, so just rollback it.
@@ -603,7 +611,7 @@ static int recovery_file(char *src, char* backup, char* backup_dir, int bufsize,
 	if (idx == FILE_CHUNK_NO_INDEX || idx == 0 || idx == TEST_WRITECOUNT) {
 		if (idx == 0 || idx == TEST_WRITECOUNT) {
 			/* This means that file has created but there's nothing valid data or finished properly..
-			 * so unlink src and then rename 
+			 * so unlink src and then rename
 			 */
 			ret = unlink(src);
 			if (ret != OK) {
@@ -630,7 +638,7 @@ static int recovery_file(char *src, char* backup, char* backup_dir, int bufsize,
 		} else {
 			filesize = idx * bufsize;
 		}
-		
+
 		/* Extend last file, it's not common usage but add it to test ftruncate(extend) */
 		ret = ftruncate(fd1, filesize);
 		if (ret != OK) {
@@ -638,7 +646,7 @@ static int recovery_file(char *src, char* backup, char* backup_dir, int bufsize,
 			ret = ERROR;
 			goto error_with_fd1;
 		}
-		
+
 		if (stat(src, &st) == OK) {
 			if (st.st_size != filesize) {
 				printf("Extended size is wrong, filename : %s, target size : %d, file size : %d\n", src, filesize, st.st_size);
@@ -658,7 +666,7 @@ static int recovery_file(char *src, char* backup, char* backup_dir, int bufsize,
 			ret = ERROR;
 			goto error_with_fd1;
 		}
-		
+
 		start_offset = idx * bufsize;
 		offset = lseek(fd1, start_offset, SEEK_SET);
 		if (offset != start_offset) {
@@ -692,16 +700,16 @@ static int recovery_file(char *src, char* backup, char* backup_dir, int bufsize,
 
 		close(fd1);
 		close(fd2);
-		
+
 		/* Now unlink & remove dir of backup */
 		ret = unlink(backup);
 		if (ret != OK) {
 			printf("unlink %s failed errno : %d\n", backup, errno);
 			return ret;
-		
+
 		}
 	}
-	
+
 	ret = rmdir(backup_dir);
 	if (ret != OK) {
 		printf("rmdir %s failed errno : %d\n", backup_dir, errno);
@@ -709,7 +717,7 @@ static int recovery_file(char *src, char* backup, char* backup_dir, int bufsize,
 	}
 
 	return OK;
-		
+
 error_with_fd2:
 	close(fd2);
 error_with_fd1:
@@ -820,18 +828,18 @@ int init_test_file(void)
 
 	ret = create_sample_system_file(TEST_SYSTEM_FILE_SAMPLE, TEST_SYSTEM_FILE_SIZE);
 	if (ret != OK) {
-		printf("Unable to create sample teext file for testing, ret : %d\n", ret);
+		printf("Unable to create sample text file for testing, ret : %d\n", ret);
 		return ERROR;
 	}
 
 	ret = init_main_system_file(TEST_SYSTEM_FILE_SMALL, TEST_SYSTEM_FILE_SIZE, FILE_TYPE_TEXT);
 	if (ret != OK) {
-		printf("Unable to create sample teext file for testing, ret : %d\n", ret);
+		printf("Unable to create main file for testing, ret : %d\n", ret);
 		return ERROR;
 	}
 	ret = init_main_system_file(TEST_SYSTEM_FILE_RANDOM, TEST_SYSTEM_FILE_SIZE, FILE_TYPE_RANDOM);
 	if (ret != OK) {
-		printf("Unable to create sample teext file for testing, ret : %d\n", ret);
+		printf("Unable to create main system random teext file for testing, ret : %d\n", ret);
 		return ERROR;
 	}
 
@@ -844,7 +852,7 @@ static int do_test(char *src, char *backup, char *backupdir, int bufsize, file_t
 	int ret;
 	int index = TEST_WRITECOUNT;
 	struct stat st;
-	
+
 	ret = verify_file(src, bufsize, &index, type);
 	if (ret == ERROR) {
 		printf("Verification failed for file : %s\n", src);
@@ -892,8 +900,8 @@ static int do_system_file_test(char *src, int bufsize, file_type_t type) {
 	int ret = OK;
 	system_file sfile, sfile_sample;
 	bool is_crc_correct;
-	int crc_val;
-	
+	int crc_val,length;
+
 	if (type == FILE_TYPE_TEXT) {
 		if (system_file_open(&sfile_sample, TEST_SYSTEM_FILE_SAMPLE, "r") != SYSTEM_SUCCESS) {
 			printf("system_file_open failed for system file : %s\n", src);
@@ -911,7 +919,8 @@ static int do_system_file_test(char *src, int bufsize, file_type_t type) {
 			return ERROR;
 		}
 
-		crc_val = crc32(g_sfile_buf);
+		length = sizeof(g_sfile_buf) / sizeof(g_sfile_buf[0]);
+		crc_val = crc32(g_sfile_buf,length);
 
 		if (system_file_open(&sfile, src, "r") != SYSTEM_SUCCESS) {
 			printf("system_file_open failed for system file : %s\n", src);
@@ -923,12 +932,15 @@ static int do_system_file_test(char *src, int bufsize, file_type_t type) {
 			ret = ERROR;
 			goto error_with_sfile;
 		}
-		
+
 		if (system_file_close(&sfile) != SYSTEM_SUCCESS) {
 			return ERROR;
 		}
 
-		if (crc_val != crc32(g_sfile_buf)) {
+		length = sizeof(g_sfile_buf) / sizeof(g_sfile_buf[0]);
+		crc_val = crc32(g_sfile_buf,length);
+
+		if (crc_val != crc32(g_sfile_buf,length)) {
 			printf("Verification failed for system file : %s\n", src);
 			return ERROR;
 		}
@@ -942,7 +954,7 @@ static int do_system_file_test(char *src, int bufsize, file_type_t type) {
 			printf("system_file_write failed for system file : %s\n", src);
 			ret = ERROR;
 			goto error_with_sfile;
-		}		
+		}
 
 	} else if (type == FILE_TYPE_RANDOM) {
 		if (system_file_crc_check(src, &is_crc_correct) == SYSTEM_SUCCESS && !is_crc_correct) {
@@ -1037,8 +1049,8 @@ int smartfs_powercut_main(int argc, char *argv[])
 			printf("Powercut test on large text file failed\n");
 			return ret;
 		}
-	
+
 	}
-	
+
 	return OK;
 }

@@ -125,6 +125,11 @@
 #define SEC_NSECTORS(r,o)    ((o) / (r)->rm_hwsectorsize)
 #define SEC_ALIGN(r,o)       ((o) & ~SEC_NDXMASK(r))
 
+#define ROMFS_DEVOFFSET(r, o)  ((o) + (r)->rm_headersize)
+#define ROMFS_DEVSECTOR(r, o)  (SEC_NSECTORS(r, ROMFS_DEVOFFSET(r, o)))
+#define ROMFS_DEVNDX(r, o)     (ROMFS_DEVOFFSET(r, o) & SEC_NDXMASK(r))
+#define ROMFS_DEVALIGN(r, o)   (SEC_ALIGN(r, ROMFS_DEVOFFSET(r, o)))
+
 /* Maximum number of links that will be followed before we decide that there
  * is a problem.
  */
@@ -150,6 +155,7 @@ struct romfs_mountpt_s {
 #endif
 	bool     rm_mounted;            /* true: The file system is ready */
 	uint16_t rm_hwsectorsize;       /* HW: Sector size reported by block driver */
+	uint32_t rm_headersize;         /* Bytes of metadata skipped at device start */
 	rmutex_t rm_lock;               /* Used to assume thread-safe access */
 	uint32_t rm_refs;               /* The references for all files opened on this mountpoint */
 	uint32_t rm_hwnsectors;         /* HW: The number of sectors reported by the hardware */
