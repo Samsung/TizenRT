@@ -355,6 +355,12 @@ bk_err_t bk_timer_driver_deinit(void)
         timer_chan_deinit_common(chan);
     }
 
+    /* timer0 is reserved for the us delay: restore its clock and registers
+     * so bk_timer_delay_us() keeps working after deinit. The timer clock is
+     * per group, so it must be re-enabled even though only timer0 is kept. */
+    timer_clock_enable(TIMER_ID0);
+    timer_hal_us_init();
+
     s_timer_driver_is_init = false;
 
     return BK_OK;
@@ -369,6 +375,7 @@ bk_err_t bk_timer_start_without_callback(timer_id_t timer_id, uint32_t time_ms)
 #if defined(CONFIG_TIMER_US)
 	if (timer_id == TIMER_ID0) {
 		TIMER_LOGE("timer0 is reserved for us timer!\r\n");
+		return BK_ERR_TIMER_ID;
 	}
 #endif
 
@@ -411,6 +418,7 @@ bk_err_t bk_timer_start(timer_id_t timer_id, uint32_t time_ms, timer_isr_t callb
 #if defined(CONFIG_TIMER_US)
 	if (timer_id == TIMER_ID0) {
 		TIMER_LOGE("timer0 is reserved for us timer!\r\n");
+		return BK_ERR_TIMER_ID;
 	}
 #endif
 
@@ -651,6 +659,7 @@ bk_err_t bk_timer_start_us(timer_id_t timer_id, uint64_t time_us, timer_isr_t ca
 #if CONFIG_TIMER_US
     if (timer_id == TIMER_ID0) {
         TIMER_LOGE("timer0 is reserved for us timer!\r\n");
+        return BK_ERR_TIMER_ID;
     }
 #endif
 

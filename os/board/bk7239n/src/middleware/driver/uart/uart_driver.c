@@ -658,13 +658,27 @@ void print_hex_dump(const char *prefix, const void *buf, int len)
 	BK_LOG_RAW("\n");
 }
 
+/* ~4.2ms at 240MHz and ~8.3ms at 120MHz, assuming ~10 cycles per loop
+ * iteration. This covers several byte times at the slowest supported baud
+ * rate (9600bps, ~1.04ms per byte) so a full TX FIFO can drain instead of
+ * being reported as a write failure. */
+#define UART_WRITE_BYTE_WAIT_CNT (100000U)
+
 bk_err_t uart_write_byte(uart_id_t id, uint8_t data)
 {
+	uint32_t retry_cnt = 0;
+
 	/* wait for fifo write ready
 	 * optimize it when write very fast
 	 * wait for fifo write ready will waste CPU performance
 	 */
-	BK_WHILE (!uart_hal_is_fifo_write_ready(&s_uart[id].hal, id));
+	while (!uart_hal_is_fifo_write_ready(&s_uart[id].hal, id))
+	{
+		if (++retry_cnt > UART_WRITE_BYTE_WAIT_CNT)
+		{
+			return BK_FAIL;
+		}
+	}
 	uart_hal_write_byte(&s_uart[id].hal, id, data);
 	return BK_OK;
 }
@@ -716,11 +730,12 @@ bk_err_t uart_write_string(uart_id_t id, const char *string)
 	const char *p = string;
 
 	while (*string) {
-		if (*string == '\n') {
-			if (p == string || *(string - 1) != '\r')
-				uart_write_byte(id, '\r'); /* append '\r' */
+		if ((*string == '\n') && (p == string || *(string - 1) != '\r')) {
+			if (uart_write_byte(id, '\r') != BK_OK)
+				return BK_FAIL;
 		}
-		uart_write_byte(id, *string++);
+		if (uart_write_byte(id, *string++) != BK_OK)
+			return BK_FAIL;
 	}
 
 	return BK_OK;
@@ -1571,7 +1586,9 @@ bk_err_t bk_uart_write_bytes(uart_id_t id, const void *data, uint32_t size)
 #endif
 	{
 		for (int i = 0; i < size; i++) {
-			uart_write_byte(id, ((uint8 *)data)[i]);
+			if (uart_write_byte(id, ((uint8 *)data)[i]) != BK_OK) {
+				return BK_FAIL;
+			}
 		}
 	}
 	return BK_OK;

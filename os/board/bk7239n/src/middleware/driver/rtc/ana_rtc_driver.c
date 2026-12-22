@@ -761,19 +761,24 @@ static bk_err_t ana_rtc_isr_handler(void *args)
 	// reset the timer tick
 	if (s_ana_rtc.alarm_head_p)
 	{
-		//+1:to assume set it valid,maybe aon rtc add 1 tick when set the value now.
-		// BK_ASSERT(bk_aon_rtc_get_current_tick(id) + 1/*AON_RTC_PRECISION_TICK*/ < s_ana_rtc.alarm_head_p->expired_tick);	//4:reserve enough time to set the tick
-		if ((bk_aon_rtc_get_current_tick(id) + 1 > s_ana_rtc.alarm_head_p->expired_tick))
+		uint64_t now_tick = bk_aon_rtc_get_current_tick(id);
+		uint64_t next_tick = s_ana_rtc.alarm_head_p->expired_tick;
+
+		/* The callbacks above may have run long enough to make the next
+		 * alarm already expired. Re-arm at least AON_RTC_PRECISION_TICK
+		 * ahead so the comparator fires again and ana_rtc_set_tick()
+		 * re-enables the RTC interrupt. Never program a past tick.
+		 */
+		if (next_tick <= now_tick + AON_RTC_PRECISION_TICK)
 		{
-			ANA_RTC_LOGE("next expired tick is invalid\r\n");
-			rtos_enable_int(int_level);
-			return BK_FAIL;
+			next_tick = now_tick + AON_RTC_PRECISION_TICK;
+			ANA_RTC_LOGD("next alarm expired, re-arm to 0x%x\r\n", (uint32_t)next_tick);
 		}
-		ana_rtc_set_tick(s_ana_rtc.alarm_head_p->expired_tick);
+		ana_rtc_set_tick(next_tick);
 #if defined(CONFIG_AON_RTC_DEBUG)
-		s_isr_debug_set_tick[(s_isr_cnt) % AON_RTC_ISR_DEBUG_MAX_CNT] = s_ana_rtc.alarm_head_p->expired_tick;
+		s_isr_debug_set_tick[(s_isr_cnt) % AON_RTC_ISR_DEBUG_MAX_CNT] = next_tick;
 #endif
-		ANA_RTC_LOGD("next tick=0x%x, cur_tick=0x%x\r\n", (uint32_t)s_ana_rtc.alarm_head_p->expired_tick, (uint32_t)bk_aon_rtc_get_current_tick(id));
+		ANA_RTC_LOGD("next tick=0x%x, cur_tick=0x%x\r\n", (uint32_t)next_tick, (uint32_t)now_tick);
 	}
 	else
 	{
