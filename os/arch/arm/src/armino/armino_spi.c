@@ -1032,8 +1032,6 @@ static void armino_spi_bus_initialize(struct armino_spidev_s *priv)
 #endif
 #if CONFIG_SPI_DMA
 	config.dma_mode = priv->dma_mode;
-	config.spi_tx_dma_chan = bk_dma_alloc(DMA_DEV_GSPI0);
-	config.spi_rx_dma_chan = bk_dma_alloc(DMA_DEV_GSPI0_RX);
 	config.spi_tx_dma_width = priv->spi_tx_dma_width;
 	config.spi_rx_dma_width = priv->spi_rx_dma_width;
 #endif
