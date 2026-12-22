@@ -21,14 +21,12 @@
 # Gdb and NM tools are used to read the symbols
 
 from __future__ import print_function
-import re
 import os
-import string
-import sys, time
+import sys
 from getopt import GetoptError, getopt as GetOpt
 from dumpParser import dumpParser
 from logAnalyser.log_parser.logParser import logParser
-from logAnalyser.logPreprocessor import preprocessLogFile
+from logAnalyser.logPreprocessor import preprocessed_log, crash_sections, find_number_of_binaries
 
 # Global variables
 # Variable to check if board has kernel text in RAM region
@@ -43,8 +41,6 @@ arch_family_v7r = False
 BIN_PATH = '../../../build/output/bin/'
 CONFIG_PATH = '../../../os/.config'
 MAKEFILE_PATH = '../../../os/Make.defs'
-# Kernel ELF file names probed in order when Make.defs is unavailable
-KERNEL_ELF_CANDIDATES = ['tinyara.axf', 'tinyara', 'tinyara.elf']
 
 
 def usage():
@@ -56,10 +52,8 @@ def usage():
 	print('\t-r, --dump_file                 RAM/FLASH dump_file along with path')
 	print('\t-t, --log_file                  Enter Logfile which contains stackdump during assert')
 	print('\t-b, --bin_path                  Enter binary folder path other than default binary')
-	print('\t-c, --config_Path               Enter configuration file path for above binary')
-	print('\t-e, --elf_path                  Enter kernel elf file name in the binary folder')
-	print('\t                                Default: tinyara<EXEEXT> from Make.defs, or if Make.defs is absent,')
-	print('\t                                the first existing one of ' + ', '.join(KERNEL_ELF_CANDIDATES))
+	print('\t-c, --config_path               Enter configuration file path for above binary')
+	print('\t-e, --elf_path                  Enter kernel elf file name')
 	print('\t    --arch=ARCH                 Target architecture (e.g. armv7-r). Fallback for dump parsing when .config is absent')
 	print('\t-h, --help                      Show help')
 	print('Note: Architecture other than arm v7-r don\'t support dump parsing')
@@ -93,25 +87,18 @@ def usage():
 	sys.exit(1)
 
 	# Print TRAP output Header information i.e. log_file, dump file, elf files, etc.
-def print_trap_output_header(lparser):
+def print_trap_output_header(lparser, log_file):
 	print('')
 	print('')
 	print('*************************************************************')
-	print('log_file                    :', lparser.log_file)
+	print('log_file                    :', log_file)
 	if (lparser.g_app_idx > 0):
 		print('Number of binaries          : %d [kernel + apps]' % (lparser.g_app_idx + 1))
 	else:
 		print('Number of binary            : 1 [kernel]')
-	if lparser.elf:
-		print('"kernel" elf_file           :', lparser.elf)
-	else:
-		print('"kernel" elf_file           : None (not provided / not found)')
+	print('"kernel" elf_file           :', lparser.elf)
 	for app_idx in range(lparser.g_app_idx):
-		app_elf = lparser.bin_path + lparser.app_name[app_idx] + '_dbg'
-		if os.path.exists(app_elf):
-			print('"' + lparser.app_name[app_idx] + '"', 'elf_file            :', app_elf + ' ')
-		else:
-			print('"' + lparser.app_name[app_idx] + '"', 'elf_file            : None (not found)')
+		print('"' + lparser.app_name[app_idx] + '"', 'elf_file            :', lparser.app_elfs[app_idx] or '(ELF unavailable)')
 	print('*************************************************************')
 	print('')
 
@@ -151,55 +138,47 @@ def check_required_config(data, arch_arg=None):
 			print('DEBUG_MM_HEAPINFO is not enable. Enable DEBUG_MM_HEAPINFO to see heap usage')
 
 def find_kernel_elf():
-	# Read tinyara extension from Make.defs
-	ext = None
 	try:
-		with open(MAKEFILE_PATH, 'r') as fd:
-			lines = fd.readlines()
-			for line in lines:
-				if 'EXEEXT =' in line:
-					ext = (line.split("=")[1].strip())
-	except (IOError, OSError):
+		with open(MAKEFILE_PATH) as source:
+			ext = None
+			for line in source:
+				key, sep, value = line.partition('=')
+				if sep and key.strip() == 'EXEEXT':
+					ext = value.strip()
+			if ext is not None:
+				return os.path.join(BIN_PATH, 'tinyara' + ext)
+	except OSError:
 		pass
-	if ext is not None:
-		return BIN_PATH + 'tinyara' + ext
 
-	# Make.defs is unavailable: pick the first kernel ELF found in BIN_PATH
-	for name in KERNEL_ELF_CANDIDATES:
-		if os.path.exists(BIN_PATH + name):
-			return BIN_PATH + name
-	return BIN_PATH + KERNEL_ELF_CANDIDATES[0]
+	candidates = ('tinyara.axf', 'tinyara', 'tinyara.elf')
+	for name in candidates:
+		path = os.path.join(BIN_PATH, name)
+		if os.path.isfile(path):
+			return path
+	return os.path.join(BIN_PATH, candidates[0])
 
 def check_path(log_file, dump_file, elf_path):
-	if not elf_path:
-		elf = find_kernel_elf()
-	else:
-		elf = BIN_PATH + elf_path
+	elf = os.path.join(BIN_PATH, elf_path) if elf_path else find_kernel_elf()
 
 	# check either if log file or dump file, one of them exists.
 	if not log_file and not dump_file:
 		print('Usage error: Must specify one of the -t or -e options. Plz find below for proper usage')
 		usage()
 
-	if dump_file:
-		if not os.path.exists(dump_file):
-			print(f"{dump_file} does not exist. Please provide the proper path for dump_file...")
-			sys.exit(1)
-		if not os.path.exists(elf):
-			print(f"{elf} does not exist. Please provide the proper path for elf...")
-			print('Use -e to specify the kernel ELF file name in the binary folder.')
-			sys.exit(1)
+	exist_check_list = [
+		("dump_file", dump_file),
+		("log_file", log_file),
+		("elf", elf if dump_file else None)
+	]
 
-	if log_file:
-		if not os.path.exists(log_file):
-			print(f"{log_file} does not exist. Please provide the proper path for log_file...")
+	#check if path exist for each required file.
+	for name, path in exist_check_list:
+		if path and not os.path.exists(path):
+			print(f"{path} does not exist. Please provide the proper path for {name}...")
 			sys.exit(1)
-		if not os.path.exists(elf):
-			print('Warning: Kernel ELF file not found at {0}'.format(elf))
-			print('         Continuing without ELF. Symbol resolution will be skipped.')
-			print('         Use -e to specify the kernel ELF file name in the binary folder.')
-			elf = None
-
+	if log_file and not os.path.exists(elf):
+		print("Warning: Kernel ELF missing at {}. Continuing without kernel symbols.".format(elf))
+		return None
 	return elf
 
 def main():
@@ -209,16 +188,12 @@ def main():
 	log_file = None
 	elf = None
 	elf_path = None
-	framePointer = 0
-	stackPointer = 0
-	programCounter = 0
-	stackSize = 0
 	global have_ram_kernel_text
 	global xip_enabled
 	global arch_family_v7r
 
 	try:
-		opts, args = GetOpt(sys.argv[1:],'r:t:b:c:e:h', ['dump_file=','log_file=','bin_path=','config_path=','elf_path=','help','arch='])
+		opts, _ = GetOpt(sys.argv[1:],'r:t:b:c:e:h', ['dump_file=','log_file=','bin_path=','config_path=','config_Path=','elf_path=','help','arch='])
 	except GetoptError as e:
 		print(' ')
 		print(' ')
@@ -233,11 +208,9 @@ def main():
 		elif opt in ('-t', '--log_file'):
 			log_file = arg
 		elif opt in ('-b', '--bin_path'):
-			bin_path = arg
-			BIN_PATH = bin_path
-		elif opt in ('-c', '--config_path'):
-			config_path = arg
-			CONFIG_PATH = config_path
+			BIN_PATH = arg
+		elif opt in ('-c', '--config_path', '--config_Path'):
+			CONFIG_PATH = arg
 		elif opt in ('-e', '--elf_path'):
 			elf_path = arg
 		elif opt == '--arch':
@@ -269,14 +242,17 @@ def main():
 			# Instance for assert log Parsing
 			lparser = logParser(elf = elf, log_file = log_file, bin_path = BIN_PATH, config_path = CONFIG_PATH, xip_enabled = xip_enabled, have_ram_kernel_text =have_ram_kernel_text)
 
-			# preprocess the log files
-			preprocessLogFile(lparser)
-
-			# Print TRAP output Header information i.e. log_file, dump file, elf files, etc.
-			print_trap_output_header(lparser)
-
-			# Function to parse the assert/crash log
-			lparser.parse_log()
+			with preprocessed_log(lparser), crash_sections(lparser) as sections:
+				for number, section in enumerate(sections, 1):
+					if len(sections) > 1:
+						print('\n' + '#' * 59)
+						print('Crash #%d' % number)
+						print('#' * 59)
+					lparser.log_file = section
+					# Applications and load addresses may change after each reboot.
+					find_number_of_binaries(lparser)
+					print_trap_output_header(lparser, log_file)
+					lparser.parse_log()
 
 		elif arch_family_v7r:
 			# Calling the Constructor with the initial set of arguments
@@ -293,8 +269,9 @@ def main():
 			return None
 
 	except Exception as e:
-		print("ERROR:", e)
+		print("ERROR:", e, file=sys.stderr)
+		return 1
 
 
 if __name__ == '__main__':
-	main()
+	sys.exit(main())

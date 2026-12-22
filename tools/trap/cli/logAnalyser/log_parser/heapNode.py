@@ -20,14 +20,38 @@
 # Description: It contains heap node class which helps in parsing kernel and user heap corruption from log file
 
 from __future__ import print_function
-import os
+import re
+
 import logAnalyser.logUtils as logUtils
 
-closing_log_line = logUtils.closing_log_line
+HEAP_HEADING = re.compile(r'Checking (kernel|app(?: \d+)?) heap for corruption')
+CORRUPTION_MARKERS = ('Heap corruption detected', 'ERROR: Backward traversal of heap')
+
+
+def heap_sections(source):
+    """Bound each heap check so an incomplete node cannot consume the next heap."""
+    heap = None
+    rows = []
+    for line in source:
+        match = HEAP_HEADING.fullmatch(line.strip())
+        if match:
+            if heap is not None:
+                yield heap, iter(rows)
+            heap = match.group(1).replace('app', 'application')
+            rows = []
+        elif heap is not None:
+            if line.strip() == logUtils.partition_string:
+                if rows:
+                    yield heap, iter(rows)
+                    heap = None
+            elif line.strip():
+                rows.append(line)
+    if heap is not None:
+        yield heap, iter(rows)
 
 
 class heap_node:
-    def __init__(self, node_info, g_app_idx, g_stext_app, g_etext_app, app_name, elf, bin_path, xip_enabled):
+    def __init__(self, node_info, parser):
         #Split node data using "," and parse info
         node_info = node_info.split(",")
         addr_at = node_info[0].index("addr =") + len("addr =")
@@ -35,14 +59,17 @@ class heap_node:
         size_at = node_info[2].index("size =") + len("size =")
         prec_add_at = node_info[3].index("preceding size =") + len("preceding size =")
 
-        owner_pid_info = node_info[4].split("(")
-        owner_pid_at = owner_pid_info[0].index("owner pid =") + len("owner pid =")
-        isStack = 'X'
-        sind = owner_pid_info[1].find('stack')
-        pid_str = '('+str(owner_pid_info[1])
-        if (sind !=-1):
-            isStack ='O'
-            pid_str = '('+str(owner_pid_info[1][0:sind])+')'
+        # mm_dump_node marks stack allocations with a negative PID and
+        # appends "'s stack" to the owner's name.
+        owner = re.search(r'owner pid =\s*(-?\d+)\s*(?:\((.*)\))?\s*$', node_info[4])
+        if not owner:
+            raise ValueError('Missing heap owner PID')
+        pid = int(owner.group(1))
+        name = owner.group(2)
+        if pid < 0 and name and name.endswith("'s stack"):
+            name = name[:-len("'s stack")]
+        self.ownerpid = str(abs(pid)) + (' (' + name + ')' if name else '')
+        self.stacknode = 'O' if pid < 0 else 'X'
 
         alloca_at = node_info[5].index("allocated by code at addr = ")+len("allocated by code at addr = ")
 
@@ -55,35 +82,10 @@ class heap_node:
         self.size = node_info[2][size_at:].replace(" ","")
         self.preceding_size = node_info[3][prec_add_at:].replace(" ","")
 
-        self.ownerpid = str(abs(int(owner_pid_info[0][owner_pid_at:].replace(" ",""))))+" "+pid_str      
-        self.stacknode = isStack
         self.allocAt =  node_info[5][alloca_at:].replace(" ","")
 
-        isKernel = True
-        addrcmd = ""
-        address = int(self.allocAt, 16)
-
-        for app_idx in range(g_app_idx):
-            #check if address falls in app
-            if (address >= int(hex(g_stext_app[app_idx]),16) and address < int(hex(g_etext_app[app_idx]),16)):
-                isKernel = False
-                if xip_enabled:
-                    addr = address
-                else:
-                    addr = address - int(hex(g_stext_app[app_idx]), 16)
-                addrcmd = 'arm-none-eabi-addr2line -e ' + bin_path + app_name[app_idx] + '_dbg ' + hex(addr) 
-
-        #if address is in kernel
-        if isKernel == True:
-            if elf and os.path.exists(elf):
-                addrcmd = "arm-none-eabi-addr2line -e {file} {trans_address}".format(file= elf,trans_address=hex(address))
-                self.filename = os.popen(addrcmd).read()
-            else:
-                self.filename = "(ELF not provided)\n"
-        elif addrcmd:
-            self.filename = os.popen(addrcmd).read()
-        else:
-            self.filename = "\n"
+        symbol = logUtils.resolve_address(parser, int(self.allocAt, 16))
+        self.filename = (symbol.location or symbol.function) if symbol else None
 
     def print_info(self):
         print("\tAddress        : ", self.addr)
@@ -92,26 +94,30 @@ class heap_node:
         print("\tPreceding size : ", self.preceding_size)
         print("\tOwner pid      : ", self.ownerpid)
         print("\tStack node     : ", self.stacknode)
-        print("\tAllocated by   : ", self.allocAt + " (" + self.filename[ :-1] +")")
+        print("\tAllocated by   : ", self.allocAt + " (" + (self.filename or '??') +")")
 
-def parseCorruptHeapInfo(line, g_app_idx, g_stext_app, g_etext_app, app_name, elf, bin_path, xip_enabled, searchfile):
+def parseCorruptHeapInfo(line, searchfile, parser):
     heap_corrupted =  False
     while line != "No more lines" and 'Heap start =' in line:
         #Read start and end address from heap
         heap_start_at =  line.index("Heap start = ") + len("Heap start = ")
         start_info = line[heap_start_at:].split(' ')
         heap_start_add = start_info[0]
-        heap_end_add = start_info[-1][:-1]
+        heap_end_add = start_info[-1].strip()
         line = next(searchfile, "No more lines")
         print("Checking corruption ({} - {}) : ".format(heap_start_add,heap_end_add), end="")
 
-        #Skip unnecessary info
-        if ('#######' in line) and line != closing_log_line:
+        if '#######' in line:
             line = next(searchfile, "No more lines")
-        else:
-            print("Heap NOT corrupted")
 
-        #Check if heap is corrupted
+        # The firmware advances to the next region only after a successful check.
+        if 'No heap corruption detected' in line or 'Heap start =' in line:
+            print("Heap NOT corrupted")
+            continue
+        if not any(marker in line for marker in CORRUPTION_MARKERS):
+            print("Heap check incomplete.")
+            break
+
         if 'Heap corruption detected in mm_heapstart node' in line:
             heap_corrupted = True
             print("Heap corruption detected in heap start node")
@@ -122,7 +128,7 @@ def parseCorruptHeapInfo(line, g_app_idx, g_stext_app, g_etext_app, app_name, el
                 node_info+= line[:-1] + ","
                 line =next(searchfile)
             print("  Heap Start Node : ")
-            start_heap_node = heap_node(node_info)
+            start_heap_node = heap_node(node_info, parser)
             start_heap_node.print_info()
  
         elif 'Heap corruption detected.' in line:
@@ -135,20 +141,24 @@ def parseCorruptHeapInfo(line, g_app_idx, g_stext_app, g_etext_app, app_name, el
                 if ('==========' in line):
                     line =next(searchfile)
 
+                    # PREV TO PREV NODE ends with PREV NODE but is one node farther back.
+                    while 'PREV TO PREV NODE' in line:
+                        line = next(searchfile)
+
                     #Parse previous, current and next node
                     node_info = ""
                     while ('PREV NODE' in line):
                         node_info+= line[:-1] + ","
                         line =next(searchfile)
                     print("  Previous Node : ")
-                    prev_heap_node = heap_node(node_info, g_app_idx, g_stext_app, g_etext_app, app_name, elf, bin_path, xip_enabled)
+                    prev_heap_node = heap_node(node_info, parser)
                     prev_heap_node.print_info()
 
                     node_info = ""
                     while ('CORRUPT NODE' in line):
                         node_info+= line[:-1] + ","
                         line =next(searchfile)
-                    curr_heap_node = heap_node(node_info, g_app_idx, g_stext_app, g_etext_app, app_name, elf, bin_path, xip_enabled)
+                    curr_heap_node = heap_node(node_info, parser)
 
                     while 'CORRUPT NODE' not in line and 'HEAP END NODE'  not in line:
                         line = next(searchfile)
@@ -162,7 +172,7 @@ def parseCorruptHeapInfo(line, g_app_idx, g_stext_app, g_etext_app, app_name, el
                         while ('CORRUPT NODE' in line):
                             node_info+= line[:-1] + ","
                             line =next(searchfile)
-                        curr_heap_node_2 = heap_node(node_info, g_app_idx, g_stext_app, g_etext_app, app_name, elf, bin_path, xip_enabled)
+                        curr_heap_node_2 = heap_node(node_info, parser)
 
                         if(curr_heap_node.addr != curr_heap_node_2.addr):
                             print(" Corrupt Node 1 : ")
@@ -178,7 +188,7 @@ def parseCorruptHeapInfo(line, g_app_idx, g_stext_app, g_etext_app, app_name, el
                             node_info+= line[:-1] + ","
                             line =next(searchfile)
                         print("  Next Node : ")
-                        next_heap_node = heap_node(node_info, g_app_idx, g_stext_app, g_etext_app, app_name, elf, bin_path, xip_enabled)						
+                        next_heap_node = heap_node(node_info, parser)
                         next_heap_node.print_info()
 
                     elif ('HEAP END NODE' in line):
@@ -187,7 +197,11 @@ def parseCorruptHeapInfo(line, g_app_idx, g_stext_app, g_etext_app, app_name, el
                             node_info+= line[:-1] + ","
                             line =next(searchfile)
                         print("  Next Node : ")
-                        next_heap_node = heap_node(node_info, g_app_idx, g_stext_app, g_etext_app, app_name, elf, bin_path, xip_enabled)						
+                        next_heap_node = heap_node(node_info, parser)
                         next_heap_node.print_info()
             print()
+        else:
+            # A corrupt end node or backward-only failure has no forward node pair.
+            print(line.strip())
+            heap_corrupted = True
     return heap_corrupted
