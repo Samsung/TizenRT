@@ -1370,7 +1370,7 @@ static int modify_filesystem(fs_minor_t minor, char *cmd) {
 	int ret = ERROR;
 
 	if ((minor < FS_BLOCK_MINOR_PRIMARY) || (minor > FS_BLOCK_MINOR_SECONDARY)) {
-		printf("Invalid minor number : %d", minor);
+		printf("Invalid minor number : %d\n", minor);
 		return ERROR;
 	}
 	for (int i = 0; i < 32; i++) {
@@ -1401,7 +1401,7 @@ static int modify_filesystem(fs_minor_t minor, char *cmd) {
 				snprintf(name, sizeof(name), "%s/fs_temp_file_%x", CONFIG_MOUNT_POINT, LITTLEFS_SUPER_MAGIC);
 				fd = open(name, O_RDWR | O_CREAT, 0666);
 				if (fd < 0) {
-					printf("Open Directory /mnt failed errno : %d", errno);
+					printf("Open Directory /mnt failed errno : %d\n", errno);
 					return ERROR;
 				}
 				if (strcmp(cmd, "format") == 0) {
@@ -1450,7 +1450,7 @@ static int modify_filesystem(fs_minor_t minor, char *cmd) {
 			}
 		}
 		if (ret != OK) {
-			printf("Low level %s failed ret : %d errno : %d", cmd, ret, errno);
+			printf("Low level %s failed ret : %d errno : %d\n", cmd, ret, errno);
 			return ret;
 		}
 		break;
