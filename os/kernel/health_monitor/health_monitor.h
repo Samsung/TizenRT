@@ -141,6 +141,9 @@ static inline bool health_monitor_is_tick_before(clock_t lhs, clock_t rhs)
  ****************************************************************************/
 
 void health_monitor_timer(void);
+#ifdef CONFIG_SCHED_TICKSUPPRESS
+void health_monitor_timer_nohz(clock_t ticks);
+#endif
 int health_monitor_get_next_check_time(clock_t *check_at);
 void health_monitor_init_task(struct tcb_s *tcb);
 void health_monitor_deinit_task(struct tcb_s *tcb);

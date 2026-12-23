@@ -76,6 +76,9 @@
 #endif
 
 #include "clock/clock.h"
+#ifdef CONFIG_HEALTH_MONITOR
+#include "health_monitor/health_monitor.h"
+#endif
 
 /****************************************************************************
  * Definitions
@@ -384,6 +387,9 @@ void clock_timer(void)
 void clock_timer_nohz(clock_t ticks)
 {
 	g_system_timer += ticks;
+#ifdef CONFIG_HEALTH_MONITOR
+	health_monitor_timer_nohz(ticks);
+#endif
 }
 #endif
 #endif
