@@ -111,11 +111,13 @@
 /* Clock that cannot be set and represents monotonic time since some
  * unspecified starting point. It is not affected by changes in the
  * system time-of-day clock.
+ *
+ * The clock ID is always defined so that code can name it. Whether the
+ * kernel supports the clock depends on CONFIG_CLOCK_MONOTONIC: without it,
+ * clock_gettime() fails with EINVAL for CLOCK_MONOTONIC.
  */
 
-#ifdef CONFIG_CLOCK_MONOTONIC
 #define CLOCK_MONOTONIC  1
-#endif
 
 /* This is a flag that may be passed to the timer_settime() function */
 
