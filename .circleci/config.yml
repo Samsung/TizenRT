@@ -1,26 +1,50 @@
 version: 2.1
 
+# Only the boards that run on NuttX 12.13.0 are built: the QEMU boards and
+# the rtl8730e bring-up configuration.
+
 aliases:
+  docker-image: &docker-image
+    run:
+      name: Prepare Docker Image
+      command: |
+        DEFCONFIG_FILE="build/configs/${CONFIG_PATH}/defconfig"
+        if grep -q '^CONFIG_DOCKER_VERSION' "$DEFCONFIG_FILE"; then
+          DOCKER_IMG_VERSION=$(grep '^CONFIG_DOCKER_VERSION' ${DEFCONFIG_FILE} | sed 's/.*=//; s/"//g')
+        fi
+
+        # The -qemu images are local images of tools/docker, they are not on
+        # Docker Hub. The build does not need QEMU, so use the base image and
+        # add only the RISC-V tools where the board needs them.
+        case "${DOCKER_IMG_VERSION}" in
+        *-qemu)
+          DOCKER_IMG_VERSION=${DOCKER_IMG_VERSION%-qemu}
+          ;;
+        *-qemu-riscv)
+          BASE_VERSION=${DOCKER_IMG_VERSION%-qemu-riscv}
+          DOCKER_IMG_VERSION=${BASE_VERSION}-riscv-ci
+          DOCKER_BUILDKIT=1 docker build --target tools -t tizenrt/riscv-tools:ci tools/docker/riscv
+          printf '%s\n' \
+            "FROM tizenrt/riscv-tools:ci AS tools" \
+            "FROM tizenrt/tizenrt:${BASE_VERSION}" \
+            "COPY --from=tools /opt/riscv32-esp-elf /opt/riscv32-esp-elf" \
+            "COPY --from=tools /wheels /tmp/wheels" \
+            "RUN pip3 install --no-index --no-deps /tmp/wheels/*.whl" \
+            'ENV PATH="/opt/riscv32-esp-elf/bin:${PATH}"' \
+            | docker build -t tizenrt/tizenrt:${DOCKER_IMG_VERSION} -
+          ;;
+        esac
+
+        echo "DOCKER_VERSION=${DOCKER_IMG_VERSION}"
+        echo "export DOCKER_IMG_VERSION=${DOCKER_IMG_VERSION}" >> "$BASH_ENV"
+
   docker-cp: &docker-cp
     run:
       name: Create Docker Volume
       command: |
-        echo "DOCKER_VERSION=${DOCKER_IMG_VERSION}"
-        DEFCONFIG_FILE="build/configs/${CONFIG_PATH}/defconfig"
-        if [ -f "$DEFCONFIG_FILE" ] && grep -q '^CONFIG_DOCKER_VERSION' "$DEFCONFIG_FILE"; then
-          DOCKER_IMG_VERSION=$(grep '^CONFIG_DOCKER_VERSION' ${DEFCONFIG_FILE} | sed 's/.*=//; s/"//g')
-          echo "GREP AND MODIFIED VERSION=${DOCKER_IMG_VERSION}"
-        fi
-
         docker create -v /${WORKING_DIR} --name ${VOLUME} --privileged tizenrt/tizenrt:${DOCKER_IMG_VERSION} /bin/bash
         docker cp ./. ${VOLUME}:/${WORKING_DIR}
         docker run -d --rm -it --name ${BUILDER} --volumes-from=${VOLUME} -w /${WORKING_DIR}/os --privileged tizenrt/tizenrt:${DOCKER_IMG_VERSION} /bin/bash
-
-  arm-version: &arm-version
-    run:
-      name: ARM GCC Version
-      command: |
-        docker exec ${BUILDER} arm-none-eabi-gcc --version
 
   build-job: &build-job
     run:
@@ -32,7 +56,7 @@ aliases:
 
 jobs:
   checkout_code:
-    machine: 
+    machine:
       image: default
     working_directory: ~/TizenRT
     steps:
@@ -41,232 +65,21 @@ jobs:
           root: ~/TizenRT
           paths:
             - ./
-            
-  artik055s_audio:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: artik055s/audio
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
 
-  artik053_tc:
+  build:
+    parameters:
+      config:
+        description: Configuration path under build/configs
+        type: string
     machine:
       image: default
     working_directory: ~/TizenRT
     environment:
-      CONFIG_PATH: artik053/tc
+      CONFIG_PATH: << parameters.config >>
     steps:
       - attach_workspace:
           at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  qemu_build_test:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: lm3s6965-ek/build_test
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  esp_wrover_kit_hello_with_tash:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: esp_wrover_kit/hello_with_tash
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  imxrt1020-evk_loadable_elf_apps:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: imxrt1020-evk/loadable_elf_apps
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8721csm_hello:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8721csm/hello
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8721csm_loadable_apps:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8721csm/loadable_apps
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_flat_apps:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/flat_apps
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_flat_dev_ddr:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/flat_dev_ddr
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_flat_dev_ddr_nand:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/flat_dev_ddr_nand
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_flat_dev_psram:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/flat_dev_psram
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_loadable_apps:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/loadable_apps
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_loadable_ext_ddr:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/loadable_ext_ddr
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_loadable_ext_ddr_st7785:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/loadable_ext_ddr_st7785
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  rtl8730e_loadable_ext_psram:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: rtl8730e/loadable_ext_psram
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  bk7239n_hello:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: bk7239n/hello
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  bk7239n_loadable_apps:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: bk7239n/loadable_apps
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  bk7239n_xip_all:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: bk7239n/xip_all
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
-      - *docker-cp
-      - *build-job
-
-  bk7239n_loadable_all:
-    machine:
-      image: default
-    working_directory: ~/TizenRT
-    environment:
-      CONFIG_PATH: bk7239n/loadable_all
-    steps:
-      - attach_workspace:
-          at: ~/TizenRT
+      - *docker-image
       - *docker-cp
       - *build-job
 
@@ -275,60 +88,93 @@ workflows:
   build-tizenrt:
     jobs:
       - checkout_code
-      - artik055s_audio:
+      - build:
+          name: qemu-armv7a_ostest
+          config: qemu-armv7a/ostest
           requires:
             - checkout_code
-      - artik053_tc:
+      - build:
+          name: qemu-armv7a_tash
+          config: qemu-armv7a/tash
           requires:
             - checkout_code
-      - qemu_build_test:
+      - build:
+          name: qemu-armv7a_net
+          config: qemu-armv7a/net
           requires:
             - checkout_code
-      - esp_wrover_kit_hello_with_tash:
+      - build:
+          name: qemu-armv7r_ostest
+          config: qemu-armv7r/ostest
           requires:
             - checkout_code
-      - imxrt1020-evk_loadable_elf_apps:
+      - build:
+          name: qemu-armv7r_tash
+          config: qemu-armv7r/tash
           requires:
             - checkout_code
-      - rtl8721csm_hello:
+      - build:
+          name: mps2-an500_ostest
+          config: mps2-an500/ostest
           requires:
             - checkout_code
-      - rtl8721csm_loadable_apps:
+      - build:
+          name: mps2-an500_tash
+          config: mps2-an500/tash
           requires:
             - checkout_code
-      - rtl8730e_flat_apps:
+      - build:
+          name: mps2-an500_net
+          config: mps2-an500/net
           requires:
             - checkout_code
-      - rtl8730e_flat_dev_ddr:
+      - build:
+          name: mps2-an521_ostest
+          config: mps2-an521/ostest
           requires:
             - checkout_code
-      - rtl8730e_flat_dev_ddr_nand:
+      - build:
+          name: mps2-an521_tash
+          config: mps2-an521/tash
           requires:
             - checkout_code
-      - rtl8730e_flat_dev_psram:
+      - build:
+          name: mps2-an521_net
+          config: mps2-an521/net
           requires:
             - checkout_code
-      - rtl8730e_loadable_apps:
+      - build:
+          name: lm3s6965-ek_ostest
+          config: lm3s6965-ek/ostest
           requires:
             - checkout_code
-      - rtl8730e_loadable_ext_ddr:
+      - build:
+          name: lm3s6965-ek_tash
+          config: lm3s6965-ek/tash
           requires:
             - checkout_code
-      - rtl8730e_loadable_ext_ddr_st7785:
+      - build:
+          name: rv-virt_ostest
+          config: rv-virt/ostest
           requires:
             - checkout_code
-      - rtl8730e_loadable_ext_psram:
+      - build:
+          name: rv-virt_tash
+          config: rv-virt/tash
           requires:
             - checkout_code
-      - bk7239n_hello:
+      - build:
+          name: esp32c6-devkitc_ostest
+          config: esp32c6-devkitc/ostest
           requires:
             - checkout_code
-      - bk7239n_loadable_apps:
+      - build:
+          name: esp32c6-devkitc_tash
+          config: esp32c6-devkitc/tash
           requires:
             - checkout_code
-      - bk7239n_xip_all:
-          requires:
-            - checkout_code
-      - bk7239n_loadable_all:
+      - build:
+          name: rtl8730e_flat_dev_ddr_bringup
+          config: rtl8730e/flat_dev_ddr_bringup
           requires:
             - checkout_code
