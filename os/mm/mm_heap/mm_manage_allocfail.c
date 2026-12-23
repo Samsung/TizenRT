@@ -24,6 +24,7 @@
 #if defined(CONFIG_APP_BINARY_SEPARATION) && !defined(__KERNEL__)
 #include <stdio.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <tinyara/fs/ioctl.h>
 #include <tinyara/mminfo.h>
 #include <errno.h>
@@ -74,23 +75,9 @@ void mm_ioctl_alloc_fail(size_t size, size_t align, mmaddress_t caller)
 	if (mmfd < 0) {
 		mdbg("Fail to open %s, errno %d\n", MMINFO_DRVPATH, get_errno());
 	} else {
-		int res = ioctl(mmfd, MMINFOIOC_MNG_ALLOCFAIL, &arg);	/* might need ti handle passing of NULL*/
+		int res = ioctl(mmfd, MMINFOIOC_MNG_ALLOCFAIL, (unsigned long)&arg);
 		if (res == ERROR) {
 			mdbg("Fail to call mm_manage_allocfail, errno %d\n", get_errno());
-		}
-		close(mmfd);
-	}
-}
-
-void mm_ioctl_garbagecollection(void)
-{
-	int mmfd = open(MMINFO_DRVPATH, O_RDWR);
-	if (mmfd < 0) {
-		mdbg("Fail to open %s, errno %d\n", MMINFO_DRVPATH, get_errno());
-	} else {
-		int res = ioctl(mmfd, MMINFOIOC_GC, NULL);
-		if (res == ERROR) {
-			mdbg("Fail to call sched_garbagecollection, errno %d\n", get_errno());
 		}
 		close(mmfd);
 	}
