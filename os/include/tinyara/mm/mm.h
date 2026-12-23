@@ -518,6 +518,7 @@ void kmm_givesemaphore(void *address);
 
 /* Functions contained in mm_malloc.c ***************************************/
 
+void mm_free_delaylist(FAR struct mm_heap_s *heap);
 FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size, mmaddress_t caller_retaddr);
 
 /* Functions contained in kmm_malloc.c **************************************/
@@ -529,6 +530,9 @@ FAR void *kmm_malloc(size_t size);
 /* Functions contained in mm_free.c *****************************************/
 
 void mm_free(FAR struct mm_heap_s *heap, FAR void *mem);
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem);
+#endif
 void mm_free_withinfo(FAR struct mm_heap_s *heap, FAR void *mem, mmaddress_t free_call_addr, pid_t free_call_pid);
 
 /* Functions contained in kmm_free.c ****************************************/

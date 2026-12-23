@@ -180,12 +180,8 @@ void group_free(FAR struct task_group_s *group, FAR void *mem);
 
 #endif
 
-/* Functions defined in sched/sched_kfree.c **********************************/
-
-/* Handles memory freed from an interrupt handler.  In that context, kmm_free()
- * (or kumm_free()) cannot be called.  Instead, the allocations are saved in a
- * list of delayed allocations that will be periodically cleaned up by
- * sched_garbagecollection().
+/* Deferred frees are reclaimed on a later allocation from the same heap
+ * on the same CPU.
  */
 
 void sched_ufree(FAR void *address);
