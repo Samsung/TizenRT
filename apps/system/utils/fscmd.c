@@ -1370,7 +1370,7 @@ static int modify_filesystem(fs_minor_t minor, char *cmd) {
 	int ret = ERROR;
 
 	if ((minor < FS_BLOCK_MINOR_PRIMARY) || (minor > FS_BLOCK_MINOR_SECONDARY)) {
-		printf("Invalid minor number : %d", minor);
+		printf("Invalid minor number : %d\n", minor);
 		return ERROR;
 	}
 	for (int i = 0; i < 32; i++) {
@@ -1393,14 +1393,15 @@ static int modify_filesystem(fs_minor_t minor, char *cmd) {
 			}
 			close(fd);
 
-			struct statfs fs_stat;
+			struct statfs fs_stat = {0};
+			int statfs_ret = statfs(CONFIG_MOUNT_POINT, &fs_stat);
+			int statfs_error = statfs_ret < 0 ? get_errno() : 0;
 			/* If lfs mounted properly, then create temp file and use ioctl */
-			if (statfs(CONFIG_MOUNT_POINT, &fs_stat) == OK &&
-				fs_stat.f_type == LITTLEFS_SUPER_MAGIC) {
+			if (statfs_ret == OK && fs_stat.f_type == LITTLEFS_SUPER_MAGIC) {
 				snprintf(name, sizeof(name), "%s/fs_temp_file_%x", CONFIG_MOUNT_POINT, LITTLEFS_SUPER_MAGIC);
 				fd = open(name, O_RDWR | O_CREAT, 0666);
 				if (fd < 0) {
-					printf("Open Directory /mnt failed errno : %d", errno);
+					printf("Open Directory /mnt failed errno : %d\n", errno);
 					return ERROR;
 				}
 				if (strcmp(cmd, "format") == 0) {
@@ -1414,12 +1415,29 @@ static int modify_filesystem(fs_minor_t minor, char *cmd) {
 				}
 			} else {
 				if (strcmp(cmd, "format") == 0) {
+					struct stat mount_stat = {0};
+					bool unmounted = false;
+					char tmp_name[CONFIG_PATH_MAX];
+
+					/* This product only mounts LittleFS at CONFIG_MOUNT_POINT. */
+					if (statfs_ret == OK) {
+						unmounted = stat(CONFIG_MOUNT_POINT, &mount_stat) == OK &&
+							S_ISDIR(mount_stat.st_mode);
+					} else if (statfs_error == ENOENT) {
+						unmounted = stat(CONFIG_MOUNT_POINT, &mount_stat) < 0 &&
+							get_errno() == ENOENT;
+					}
+					if (!unmounted) {
+						printf("Cannot confirm %s is unmounted (statfs errno: %d)\n",
+							   CONFIG_MOUNT_POINT, statfs_error);
+						return ERROR;
+					}
+
 					/*
 					* When the filesystem is corrupted, CONFIG_MOUNT_POINT may have been created
 					* on the root filesystem. Mount to a temporary path to avoid removing or
 					* replacing the existing mount point.
 					*/
-					char tmp_name[CONFIG_PATH_MAX];
 					snprintf(tmp_name, sizeof(tmp_name), "%.*s_tmp/", (int)sizeof(CONFIG_MOUNT_POINT) - 2, CONFIG_MOUNT_POINT);
 					ret = mount(name, tmp_name, "littlefs", 0, (FAR const void *)"forceformat");
 					/* If mount failed because of broken file system, then use user data of mount */
@@ -1432,7 +1450,7 @@ static int modify_filesystem(fs_minor_t minor, char *cmd) {
 			}
 		}
 		if (ret != OK) {
-			printf("Low level %s failed ret : %d errno : %d", cmd, ret, errno);
+			printf("Low level %s failed ret : %d errno : %d\n", cmd, ret, errno);
 			return ret;
 		}
 		break;
