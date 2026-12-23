@@ -1244,15 +1244,15 @@ static void amebasmart_spi_exchange(FAR struct spi_dev_s *dev,
 	remain_data_len = nwords * mode_16bit;
 	uint8_t *rxbuff_aligned = NULL;
 	uint8_t *txbuff_aligned =  NULL;
-	rxbuff_aligned = (uint8_t *)rtw_zmalloc(SPI_DMA_MAX_BUFFER_SIZE);
+	rxbuff_aligned = (uint8_t *)rtos_mem_zmalloc(SPI_DMA_MAX_BUFFER_SIZE);
 	if(rxbuff_aligned == NULL) {
 		lldbg("rxbuff_aligned malloc failed\n");
 		return;
 	}
 	if (txbuffer) {
-		txbuff_aligned = (uint8_t *)rtw_zmalloc(SPI_DMA_MAX_BUFFER_SIZE);
+		txbuff_aligned = (uint8_t *)rtos_mem_zmalloc(SPI_DMA_MAX_BUFFER_SIZE);
 		if(txbuff_aligned == NULL) {
-			rtw_mfree(rxbuff_aligned, 0);
+			rtos_mem_free(rxbuff_aligned, 0);
 			lldbg("txbuff_aligned malloc failed\n");
 			return;
 		}
@@ -1289,9 +1289,9 @@ static void amebasmart_spi_exchange(FAR struct spi_dev_s *dev,
 		}
 	}
 	if (txbuff_aligned) {
-		rtw_mfree(txbuff_aligned, 0);
+		rtos_mem_free(txbuff_aligned, 0);
 	}
-	rtw_mfree(rxbuff_aligned, 0);
+	rtos_mem_free(rxbuff_aligned, 0);
 #endif							/* CONFIG_AMEBASMART_SPI_DMA */
 }
 
@@ -1410,6 +1410,8 @@ static void amebasmart_spi_bus_initialize(struct amebasmart_spidev_s *priv, uint
 #ifdef CONFIG_AMEBASMART_SPI_DMA
 	sem_init(&priv->rxsem, 0, 0);
 	sem_init(&priv->txsem, 0, 0);
+	sem_setprotocol(&priv->rxsem, SEM_PRIO_NONE);
+	sem_setprotocol(&priv->txsem, SEM_PRIO_NONE);
 #endif
 	gpio_init(&priv->gpio_cs0, priv->spi_cs0);
 	gpio_dir(&priv->gpio_cs0, PIN_OUTPUT);

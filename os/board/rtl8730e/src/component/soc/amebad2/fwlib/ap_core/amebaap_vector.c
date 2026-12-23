@@ -32,6 +32,8 @@ void irq_disable(IRQn_Type irqn)
 
 BOOL irq_register_edge(IRQ_FUN IrqFun, IRQn_Type IrqNum, u32 Data,  u32 Priority)
 {
+	(void)Data;
+	(void)IrqFun;
 	vRegisterIRQHandler((32 + IrqNum), (ISRCallback_t)IrqFun, (void *)Data);
 
 	arm_gic_irq_set_priority((32 + IrqNum), Priority, IRQ_TYPE_EDGE);
@@ -41,6 +43,8 @@ BOOL irq_register_edge(IRQ_FUN IrqFun, IRQn_Type IrqNum, u32 Data,  u32 Priority
 
 BOOL irq_register(IRQ_FUN IrqFun, IRQn_Type IrqNum, u32 Data,  u32 Priority)
 {
+	(void)Data;
+	(void)IrqFun;
 	vRegisterIRQHandler((32 + IrqNum), (ISRCallback_t)IrqFun, (void *)Data);
 	arm_gic_irq_set_priority((32 + IrqNum), Priority, IRQ_TYPE_LEVEL);
 

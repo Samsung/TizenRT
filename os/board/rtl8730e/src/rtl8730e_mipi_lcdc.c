@@ -201,6 +201,11 @@ static void rtl8730e_lcd_put_area(u8 *lcd_img_buffer, u32 x_start, u32 y_start, 
 	lcdc_init_struct.layerx[LCD_LAYER].LCDC_LayerVerticalStart = x_start;
 	lcdc_init_struct.layerx[LCD_LAYER].LCDC_LayerVerticalStop = x_end;
 	lcdc_init_struct.layerx[LCD_LAYER].LCDC_LayerEn = ENABLE;
+#else
+	(void)x_end;
+	(void)x_start;
+	(void)y_end;
+	(void)y_start;
 #endif
 	LCDC_LayerConfig(pLCDC, LCD_LAYER, &lcdc_init_struct.layerx[LCD_LAYER]);
 	DCache_CleanInvalidate((u32)lcd_img_buffer, LCDC_IMG_BUF_SIZE);
@@ -250,7 +255,7 @@ static void rtl8730e_control_backlight(uint8_t level)
 		InterruptEn(lcdc_irq_info.num, lcdc_irq_info.priority);
 	}
 #if defined(CONFIG_LCD_PWM_INVERSION)
-	pwmout_write(&g_rtl8730e_config_dev_s.pwm_led, 1.0-pwm_level);
+	pwmout_write(&g_rtl8730e_config_dev_s.pwm_led, 1.0f-pwm_level);
 #else
 	pwmout_write(&g_rtl8730e_config_dev_s.pwm_led, pwm_level);
 #endif
@@ -284,6 +289,7 @@ void rtl8730e_mipidsi_underflowreset(void)
 
 u32 rtl8730e_hv_isr(void *Data)
 {
+	(void)Data;
 	/*get LCDC interrupt status*/
 	volatile u32 IntId = LCDC_GetINTStatus(pLCDC);
 	/*select operations according to interrupt ID*/
