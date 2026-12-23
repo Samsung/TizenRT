@@ -142,6 +142,8 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment, size_t size,
 
 	newsize = MM_ALIGN_UP(size + SIZEOF_MM_ALLOCNODE);
 
+	mm_free_delaylist(heap);
+
 retry_after_gc:
 	/* We need to hold the MM semaphore while we muck with the nodelist. */
 
