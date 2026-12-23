@@ -167,14 +167,36 @@ static void rtl8730e_gpio_reset(void)
 
 static void rtl8730e_mipi_mode_switch(mipi_mode_t mode)
 {
+
+#ifdef CONFIG_SMP
+	irqstate_t flags;
+#endif
+	/* MIPI_DSI_INT_Config() is a read-modify-write of MIPI_INTE, which is also
+	* modified by the LCDC ISR (rtl8730e_hv_isr) and by both MIPI handlers.
+	* This runs in thread context, so the lock must be taken with
+	* spin_lock_irqsave(); it is held only for the register updates, never
+	* across the DelayMs() below.
+	*/
 	if (mode == CMD_MODE) {
 		mipi_mode_switch_to_video(false);
+#ifdef CONFIG_SMP
+		flags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		MIPI_DSI_INT_Config(MIPI, DISABLE, ENABLE, FALSE);
 		LCDC_INTConfig(pLCDC, LCDC_BIT_DMA_UN_INTEN, DISABLE);
+#ifdef CONFIG_SMP
+		spin_unlock_irqrestore(&g_rtl8730e_config_dev_s_underflow, flags);
+#endif
 		DelayMs(140);
 	} else {
+#ifdef CONFIG_SMP
+		flags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		MIPI_DSI_INT_Config(MIPI, DISABLE, DISABLE, FALSE);
 		LCDC_INTConfig(pLCDC, LCDC_BIT_DMA_UN_INTEN, ENABLE);
+#ifdef CONFIG_SMP
+		spin_unlock_irqrestore(&g_rtl8730e_config_dev_s_underflow, flags);
+#endif
 		mipi_mode_switch_to_video(true);
 	}
 }
@@ -272,9 +294,22 @@ void rtl8730e_mipidsi_underflowreset(void)
 {
 	u32 reg_val2 = MIPI_DSI_INTS_ACPU_Get((MIPI_TypeDef *) mipi_irq_info.data);
 	if (reg_val2) {
+		/* UnderFlowCnt is also incremented by the LCDC ISR, and MIPI_INTE is a
+		 * read-modify-write register reconfigured by both handlers as well as
+		 * by amebasmart_mipi_transfer() in thread context.  This is ISR
+		 * context, so plain spin_lock() is the matching half of the
+		 * thread-side spin_lock_irqsave().  rtl8730e_enable_lcdc() below polls
+		 * with DelayMs(), so it must stay outside the lock.
+		 */
+#ifdef CONFIG_SMP
+		spin_lock(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		UnderFlowCnt = 0;
 		MIPI_DSI_INT_Config((MIPI_TypeDef *) mipi_irq_info.data, DISABLE, DISABLE, DISABLE);
 		mipidsi_acpu_reg_clear();
+#ifdef CONFIG_SMP
+		spin_unlock(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		/*Disable the LCDC*/
 		LCDC_Cmd(pLCDC, DISABLE);
 		lcddbg("ERROR: LCDC_CTRL 0x%x\n", pLCDC->LCDC_CTRL);
@@ -310,13 +345,13 @@ u32 rtl8730e_hv_isr(void *Data)
 			spin_lock(&g_rtl8730e_config_dev_s_underflow);
 #endif
 			g_rtl8730e_config_dev_s.underflow = 1;
-#ifdef CONFIG_SMP
-			spin_unlock(&g_rtl8730e_config_dev_s_underflow);
-#endif
 			lcddbg("underflow happened, re-register to handle video mode interrupt\n");
 			mipidsi_acpu_reg_clear();
 			mipi_mode_switch_to_video(false);
 			MIPI_DSI_INT_Config(MIPI, ENABLE, ENABLE, ENABLE);
+#ifdef CONFIG_SMP
+			spin_unlock(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		}
 	}
 	return 0;

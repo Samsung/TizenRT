@@ -57,6 +57,13 @@ static sem_t g_read_cmd_done;
 static volatile spinlock_t g_txfer_lock = SP_UNLOCKED;
 
 #define MIPI_TRANSFER_TIMEOUT 1 /*one second timeout for mipi transfer*/
+
+/* Maximum DCS payload that amebasmart_mipidsi_send_cmd() can stage before
+ * pushing it to the hardware FIFO. cmd_addr holds the command byte plus the
+ * payload, and the word packer reads up to cmd_addr[127].
+ */
+
+#define MIPI_CMD_FIFO_SIZE 128
 struct amebasmart_mipi_dsi_host_s {
 	struct mipi_dsi_host dsi_host;
 	MIPI_TypeDef *MIPIx;
@@ -84,7 +91,7 @@ static void amebasmart_mipi_init_helper(FAR struct amebasmart_mipi_dsi_host_s *p
 static void amebasmart_register_interrupt(void);
 
 /* MIPI methods */
-static void amebasmart_mipidsi_send_cmd(MIPI_TypeDef *MIPIx, u8 cmd, u8 payload_len, const u8 *para_list, u8 cmd_type);
+static void amebasmart_mipidsi_send_cmd(MIPI_TypeDef *MIPIx, u8 cmd, uint32_t payload_len, const u8 *para_list, u8 cmd_type);
 static int amebasmart_mipi_attach(FAR struct mipi_dsi_host *dsi_host, FAR struct mipi_dsi_device *dsi_device);
 static int amebasmart_mipi_detach(FAR struct mipi_dsi_host *dsi_host, FAR struct mipi_dsi_device *dsi_device);
 static int amebasmart_mipi_transfer(FAR struct mipi_dsi_host *dsi_host, FAR const struct mipi_dsi_msg *msg);
@@ -185,14 +192,37 @@ static void amebasmart_mipi_init_helper(FAR struct amebasmart_mipi_dsi_host_s *p
 	MIPI_DSI_TO2_Set(priv->MIPIx, ENABLE, 0x7FFFFFFF);
 	MIPI_DSI_TO3_Set(priv->MIPIx, DISABLE, 0);
 
+	/* This also runs from the panel recovery path (mipi_drv_reset), where the
+	 * LCDC ISR is already enabled and reconfigures the same MIPI_INTE register.
+	 * Keep the registration and the write atomic with respect to it.
+	 */
+#ifdef CONFIG_SMP
+	irqstate_t lockflags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
+#endif
 	amebasmart_register_interrupt();
 	MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
+#ifdef CONFIG_SMP
+	spin_unlock_irqrestore(&g_rtl8730e_config_dev_s_underflow, lockflags);
+#endif
 }
 
-static void amebasmart_mipidsi_send_cmd(MIPI_TypeDef *MIPIx, u8 cmd, u8 payload_len, const u8 *para_list, u8 cmd_type)
+static void amebasmart_mipidsi_send_cmd(MIPI_TypeDef *MIPIx, u8 cmd, uint32_t payload_len, const u8 *para_list, u8 cmd_type)
 {
 	u32 word0, word1, addr, idx;
-	u8 cmd_addr[128];
+	u8 cmd_addr[MIPI_CMD_FIFO_SIZE];
+
+	/* cmd_addr holds cmd plus the payload; the packet header is not part of it.
+	 * Reject anything that would not fit instead of silently truncating: the
+	 * payload length used to be a u8 while the caller passes a size_t, so a
+	 * large generic write could wrap to a small value and then walk cmd_addr
+	 * out of bounds.
+	 */
+
+	if (payload_len > (MIPI_CMD_FIFO_SIZE - 1)) {
+		mipidbg("payload too long: %u\n", payload_len);
+		return;
+	}
+
 	if (MIPI_LPTX_IS_READ(cmd_type)) {
 		spin_lock(&g_txfer_lock);
 		receive_cmd_done = 0;
@@ -389,7 +419,19 @@ static void amebasmart_mipidsi_isr(void)
 
 		if (MIPIx->MIPI_DPHY_ERR == reg_dphy_err) {
 			mipidbg("LPTX Still Error\n");
+			/* MIPI_DSI_INT_Config() is a read-modify-write of MIPI_INTE, and the
+			 * LCDC underflow ISR reconfigures the same register under this lock.
+			 * Interrupts are already disabled in ISR context, so plain
+			 * spin_lock() is the matching half of the thread-side
+			 * spin_lock_irqsave().
+			 */
+#ifdef CONFIG_SMP
+			spin_lock(&g_rtl8730e_config_dev_s_underflow);
+#endif
 			MIPI_DSI_INT_Config(MIPIx, ENABLE, DISABLE, FALSE);
+#ifdef CONFIG_SMP
+			spin_unlock(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		}
 	}
 }
@@ -452,6 +494,15 @@ static int amebasmart_mipi_detach(FAR struct mipi_dsi_host *dsi_host, FAR struct
 
 static int amebasmart_mipi_transfer(FAR struct mipi_dsi_host *dsi_host, FAR const struct mipi_dsi_msg *msg)
 {
+	/* Guard the arguments before the first dereference at msg->type below.
+	 * mipi_dsi_create_packet() performs the same check, but it is only reached
+	 * after msg has already been dereferenced here.
+	 */
+
+	if (dsi_host == NULL || msg == NULL) {
+		mipidbg("invalid argument, dsi_host %p msg %p\n", dsi_host, msg);
+		return -EINVAL;
+	}
 #ifdef CONFIG_PM
 	bsp_pm_domain_control(BSP_MIPI_DRV, 1);
 #endif
@@ -460,24 +511,41 @@ static int amebasmart_mipi_transfer(FAR struct mipi_dsi_host *dsi_host, FAR cons
 	struct timespec abstime;
 	irqstate_t flags;
 	bool is_read_operation = false;
-	/*When underflow happens, mipi's irq will be registered to rtl8730e_mipidsi_underflowreset callback to handle video mode frame done interrupt.
-	  only one type of interrupt can be enabled at any one time, either cmd mode interrupt or video mode interrupt, so we need to re-register mipi's
-	  irq cmd mode callback here
-	*/
-	MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
+
+	/* g_rtl8730e_config_dev_s_underflow also guards MIPI_INTE against the LCDC
+	 * underflow ISR (rtl8730e_hv_isr), which reconfigures the same register.
+	 * MIPI_DSI_INT_Config() is a read-modify-write, so every call that can race
+	 * with that ISR is made under this lock.  The lock is never held across a
+	 * blocking call: the sem_timedwait() further down runs with it released.
+	 */
 #ifdef CONFIG_SMP
-	spin_lock(&g_rtl8730e_config_dev_s_underflow);
+	irqstate_t lockflags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
 #endif
+	/* When underflow happens, mipi's irq will be registered to
+	 * rtl8730e_mipidsi_underflowreset callback to handle video mode frame done
+	 * interrupt.  Only one type of interrupt can be enabled at any one time,
+	 * either cmd mode interrupt or video mode interrupt, so we need to
+	 * re-register mipi's irq cmd mode callback here.
+	 */
+	MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
+
 	if (g_rtl8730e_config_dev_s.underflow) {
 		amebasmart_register_interrupt();
 		MIPI_DSI_INT_Config(priv->MIPIx, DISABLE, ENABLE, FALSE);
 		g_rtl8730e_config_dev_s.underflow = 0;
 		mipidbg("underflow happened, re-register mipi irq to handle cmd mode interrupt\n");
 	}
+#ifdef CONFIG_SMP
+	spin_unlock_irqrestore(&g_rtl8730e_config_dev_s_underflow, lockflags);
+#endif
+
 	if (msg->type == MIPI_DSI_END_OF_TRANSMISSION) {
+#ifdef CONFIG_SMP
+		lockflags = spin_lock_irqsave(&g_rtl8730e_config_dev_s_underflow);
+#endif
 		MIPI_DSI_INT_Config(g_dsi_host.MIPIx, DISABLE, DISABLE, FALSE);
 #ifdef CONFIG_SMP
-		spin_unlock(&g_rtl8730e_config_dev_s_underflow);
+		spin_unlock_irqrestore(&g_rtl8730e_config_dev_s_underflow, lockflags);
 #endif
 #ifdef CONFIG_PM
 		bsp_pm_domain_control(BSP_MIPI_DRV, 0);
@@ -486,9 +554,6 @@ static int amebasmart_mipi_transfer(FAR struct mipi_dsi_host *dsi_host, FAR cons
 	}
 	int ret = mipi_dsi_create_packet(&packet, msg);
 	if (ret != OK) {
-#ifdef CONFIG_SMP
-		spin_unlock(&g_rtl8730e_config_dev_s_underflow);
-#endif
 #ifdef CONFIG_PM
 		bsp_pm_domain_control(BSP_MIPI_DRV, 0);
 #endif
@@ -568,9 +633,6 @@ cleanup:
 	rx_data_len = 0;
 	spin_unlock(&g_txfer_lock);
 	irqrestore(flags);
-#ifdef CONFIG_SMP
-	spin_unlock(&g_rtl8730e_config_dev_s_underflow);
-#endif
 #ifdef CONFIG_PM
 	bsp_pm_domain_control(BSP_MIPI_DRV, 0);
 #endif
