@@ -280,6 +280,7 @@ config HEALTH_MONITOR
 		The monitor uses per-TCB state and a statically sized timer heap.
 		Applications access it through a dedicated ioctl driver. Normal PM
 		tick suppression is supported; a tickless scheduler is not supported.
+		Time spent in PM sleep does not count towards a deadline.
 
 		Board initialization registers the watchdog driver; system bring-up
 		starts it. A kernel thread refreshes the watchdog at the configured

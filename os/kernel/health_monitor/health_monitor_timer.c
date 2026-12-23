@@ -143,3 +143,34 @@ void health_monitor_timer(void)
 
 	health_monitor_check(clock_systimer());
 }
+
+#ifdef CONFIG_SCHED_TICKSUPPRESS
+/****************************************************************************
+ * Name: health_monitor_timer_nohz
+ *
+ * Description:
+ *   Move every deadline by the ticks missed in a PM sleep. No thread can run
+ *   and kick during the sleep, so that time does not count against it. A
+ *   thread that hangs still times out after its timeout in awake time.
+ *
+ * Inputs:
+ *   ticks - Ticks just added to the system time.
+ *
+ * Assumptions:
+ *   Called before the first tick after wakeup. Moving all deadlines by the
+ *   same amount keeps the heap order.
+ ****************************************************************************/
+
+void health_monitor_timer_nohz(clock_t ticks)
+{
+	irqstate_t flags;
+	uint32_t index;
+
+	flags = spin_lock_irqsave(&g_health_lock);
+	for (index = 0; index < g_health_count; index++) {
+		health_monitor_get_state(g_health_heap[index])->deadline += ticks;
+	}
+	health_monitor_publish();
+	spin_unlock_irqrestore(&g_health_lock, flags);
+}
+#endif
