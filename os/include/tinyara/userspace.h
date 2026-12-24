@@ -136,6 +136,28 @@ struct userspace_s {
 #ifdef CONFIG_LIBC_USRWORK
 	CODE int (*work_usrstart)(void);
 #endif
+
+#ifdef CONFIG_XIP_ELF
+	/* TizenRT: data, bss and heap info used for loading them into ram
+	 * when the loadable binary executes XIP (execute-in-place).
+	 * NOTE: text/bss/data bounds are provided by the us_* members
+	 * above; the XIP specific ones are added here.
+	 */
+
+	void *heap_start;
+	void *sctors;
+	void *ectors;
+	void *flash_end;
+	void *ram_start;
+	void *ram_end;
+	main_t entry;
+#ifdef CONFIG_LIBCXX_EXCEPTION
+	void *exidx_start;
+	void *exidx_end;
+	int (*register_exidx)(void *start, void *end, void *text_start,
+	                      void *text_end, int bin_idx);
+#endif
+#endif
 };
 
 /****************************************************************************

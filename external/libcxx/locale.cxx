@@ -42,6 +42,10 @@
 #include "clocale"
 #include "cstring"
 #include "cwctype"
+/* NuttX 12.13 <wchar.h> maps wcscoll_l/wcsxfrm_l (used below) onto the
+ * non-locale NuttX implementations; the C++ headers above never pull it
+ * in, so include it explicitly (TD-BUILD-02). */
+#include <wchar.h>
 #include "__sso_allocator"
 #if defined(_LIBCPP_MSVCRT) || defined(__MINGW32__)
 #include "support/win32/locale_win32.h"
@@ -750,7 +754,11 @@ collate_byname<wchar_t>::do_compare(const char_type* __lo1, const char_type* __h
 {
     string_type lhs(__lo1, __hi1);
     string_type rhs(__lo2, __hi2);
-    int r = wcscoll_l(lhs.c_str(), rhs.c_str(), __l);
+    /* TizenRT NuttX 12.13 sync: NuttX has no per-locale collation, the
+     * <wchar.h> wcscoll_l/wcsxfrm_l mapping macros are only visible when
+     * wchar.h is included after the C++ headers; call the plain NuttX
+     * functions directly instead (TD-BUILD-02). */
+    int r = wcscoll(lhs.c_str(), rhs.c_str());
     if (r < 0)
         return -1;
     if (r > 0)
@@ -762,8 +770,8 @@ collate_byname<wchar_t>::string_type
 collate_byname<wchar_t>::do_transform(const char_type* lo, const char_type* hi) const
 {
     const string_type in(lo, hi);
-    string_type out(wcsxfrm_l(0, in.c_str(), 0, __l), wchar_t());
-    wcsxfrm_l(const_cast<wchar_t*>(out.c_str()), in.c_str(), out.size()+1, __l);
+    string_type out(wcsxfrm(0, in.c_str(), 0), wchar_t());
+    wcsxfrm(const_cast<wchar_t*>(out.c_str()), in.c_str(), out.size()+1);
     return out;
 }
 

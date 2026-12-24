@@ -18,6 +18,8 @@
 
 #include "MediaQueue.h"
 
+#include <debug.h>
+
 namespace media {
 MediaQueue::MediaQueue()
 {

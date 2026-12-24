@@ -66,7 +66,7 @@ if target == "-h" or target == "--help" :
     sys.exit(0)
 
 # Read the package header
-with open(target, 'r') as f:
+with open(target, 'rb') as f:
     data = f.read()
 
 check_signing = struct.unpack('H', data[4:6])

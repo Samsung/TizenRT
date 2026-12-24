@@ -59,6 +59,13 @@
 
 #include <tinyara/config.h>
 #include <stdlib.h>
+/* mallinfo()/struct mallinfo are declared in <malloc.h> by the NuttX
+ * 12.13.0 libc headers; the pre-sync toolchain exposed them through
+ * <stdlib.h>, which this header's ::mallinfo re-export relies on
+ * (TD-BUILD-02).
+ */
+
+#include <malloc.h>
 
 //***************************************************************************
 // Namespace

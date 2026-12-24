@@ -110,6 +110,7 @@ void up_schedule_sigaction(struct tcb_s *tcb)
 
 	tcb->xcp.saved_regs      = tcb->xcp.regs;
 
+
 	/* Duplicate the register context.  These will be
 	 * restored by the signal trampoline after the signal has been
 	 * delivered.

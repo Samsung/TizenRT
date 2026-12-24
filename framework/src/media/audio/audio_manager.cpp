@@ -16,6 +16,7 @@
  *
  ****************************************************************************/
 #include <tinyara/config.h>
+#include <debug.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2046,7 +2047,7 @@ audio_manager_result_t reset_audio_stream_out(stream_info_id_t stream_id)
 
 	int8_t idx = get_stream_index(card, stream_id);
 	if (idx == INVALID_INDEX) {
-		medvdbg("audio manager already got reset for stream_id = %d\n", stream_id)
+		medvdbg("audio manager already got reset for stream_id = %d\n", stream_id);
 		return AUDIO_MANAGER_SUCCESS;
 	}
 
@@ -2745,7 +2746,7 @@ audio_manager_result_t stop_stream_in_device_process_type(int card_id, int devic
 	audio_manager_result_t result;
 	struct audio_msg_s msg;
 	int size;
-	int prio;
+	unsigned int prio;
 	struct timespec st_time;
 
 	card = &g_audio_in_cards[card_id];
@@ -2904,7 +2905,7 @@ audio_manager_result_t unregister_stream_in_device_process(int card_id, int devi
 audio_manager_result_t get_device_process_handler_message(int card_id, int device_id, uint16_t *msgId)
 {
 	struct audio_msg_s msg;
-	int prio;
+	unsigned int prio;
 	ssize_t size = 0;
 	struct timespec st_time;
 	audio_card_info_t *card;

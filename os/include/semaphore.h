@@ -116,9 +116,31 @@ struct semholder_s {
 
 #define SEM_WAITLIST_INITIALIZER {NULL, NULL}
 
+/* Under CONFIG_APP_BINARY_SEPARATION struct sem_s starts with the
+ * kernel-semaphore registry links (flink/blink); static initializers
+ * must open with these two NULL links.  The macro keeps positional
+ * initializers valid in both C and C++.  (TD-BUILD-02)
+ */
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+#  define SEM_REGISTRY_LINKS NULL, NULL,
+#else
+#  define SEM_REGISTRY_LINKS
+#endif
+
 /* This is the generic semaphore structure. */
 
 struct sem_s {
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Link node of the global kernel-semaphore registry (g_sem_list).  These
+	 * must stay the first members so that the (FAR sq_entry_t *) casts used
+	 * by the registry (sem_register()/sem_unregister()) keep working.
+	 */
+
+	FAR struct sem_s *flink;
+	FAR struct sem_s *blink;
+#endif
+
 	union {
 		volatile int32_t semcount;     /* >0 -> Num counts available */
 		/* <0 -> Num tasks waiting for semaphore */
@@ -158,23 +180,27 @@ typedef struct sem_s sem_t;
 
 /* Initializers */
 
-#ifdef CONFIG_PRIORITY_INHERITANCE
-#  if CONFIG_SEM_PREALLOCHOLDERS > 0
-/* semcount, flags, waitlist, hhead */
+/* Use designated initializers so that the struct layout can grow (the
+ * CONFIG_APP_BINARY_SEPARATION semaphore registry adds link fields)
+ * without touching every positional initializer.  (NuttX 12.13.0 port)
+ */
+
+#if defined(CONFIG_PRIORITY_INHERITANCE) && CONFIG_SEM_PREALLOCHOLDERS > 0
+/* registry links, semcount, flags, waitlist, hhead */
 
 #    define SEM_INITIALIZER(c) \
-       {{(c)}, 0, SEM_WAITLIST_INITIALIZER, NULL}
-#  else
-/* semcount, flags, waitlist, holder[2] */
+       { SEM_REGISTRY_LINKS {(c)}, 0, SEM_WAITLIST_INITIALIZER, NULL }
+#elif defined(CONFIG_PRIORITY_INHERITANCE)
+/* registry links, semcount, flags, waitlist, holder */
 
 #    define SEM_INITIALIZER(c) \
-       {{(c)}, 0, SEM_WAITLIST_INITIALIZER, SEMHOLDER_INITIALIZER}
-#  endif
+       { SEM_REGISTRY_LINKS {(c)}, 0, SEM_WAITLIST_INITIALIZER, \
+         SEMHOLDER_INITIALIZER }
 #else
-/* semcount, flags, waitlist */
+/* registry links, semcount, flags, waitlist */
 
 #  define SEM_INITIALIZER(c) \
-     {{(c)}, 0, SEM_WAITLIST_INITIALIZER}
+     { SEM_REGISTRY_LINKS {(c)}, 0, SEM_WAITLIST_INITIALIZER }
 #endif
 
 #define SEM_WAITLIST(sem)       (&((sem)->waitlist))
@@ -205,6 +231,16 @@ int        sem_clockwait(FAR sem_t *sem, clockid_t clockid,
                          FAR const struct timespec *abstime);
 int        sem_trywait(FAR sem_t *sem);
 int        sem_post(FAR sem_t *sem);
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+/* Registry of semaphores initialized while running in the kernel context.
+ * The binary manager walks this list when it has to recover from a binary
+ * that died while holding or waiting for kernel-side semaphores.
+ */
+
+void       sem_register(FAR sem_t *sem);
+void       sem_unregister(FAR sem_t *sem);
+#endif
 int        sem_getvalue(FAR sem_t *sem, FAR int *sval);
 
 #ifdef CONFIG_FS_NAMED_SEMAPHORES

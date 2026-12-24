@@ -221,8 +221,9 @@ void clock_initialize(void)
     !defined(CONFIG_SUPPRESS_TIMER_INTS) && \
     !defined(CONFIG_SYSTEMTICK_EXTCLK)
 	/* Initialize the system timer interrupt */
-
+	lowsyslog("<C1>");
 	up_timer_initialize();
+	lowsyslog("<C2>");
 #endif
 
 #if defined(CONFIG_RTC)
@@ -231,6 +232,7 @@ void clock_initialize(void)
 	 */
 
 	up_rtc_initialize();
+	lowsyslog("<C3>");
 
 #endif
 
@@ -239,6 +241,7 @@ void clock_initialize(void)
 	/* Initialize the time value to match the RTC */
 
 	clock_inittime(NULL);
+	lowsyslog("<C4>");
 #endif
 
 #ifdef CONFIG_SCHED_CPULOAD_SYSCLK

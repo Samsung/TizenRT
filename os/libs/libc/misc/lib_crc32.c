@@ -156,6 +156,17 @@ uint32_t crc32part(FAR const uint8_t *src, size_t len, uint32_t crc32val)
 {
 	size_t i;
 
+	/* TizenRT CRC-32 (zlib) semantics: pre-invert the seed, run the
+	 * reflected table walk, and post-invert the result.  This keeps
+	 * crc32part(data, len, 0) equal to zlib.crc32(data), which is what
+	 * mkbinheader/mkchecksum, the bootloader and the stored binary
+	 * header hashes all use.  The NuttX upstream version of this file
+	 * lacks the inversions and must not be restored without updating
+	 * every consumer.
+	 */
+
+	crc32val ^= 0xffffffff;
+
 #ifdef CONFIG_LIBC_CRC32_SLOW
 	for (i = 0; i < len; i++) {
 		size_t j;
@@ -174,7 +185,7 @@ uint32_t crc32part(FAR const uint8_t *src, size_t len, uint32_t crc32val)
 	}
 #endif
 
-	return crc32val;
+	return crc32val ^ 0xffffffff;
 }
 
 #endif /* CONFIG_LIBC_ARCH_CRC32 */

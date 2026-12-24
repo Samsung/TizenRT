@@ -245,12 +245,22 @@ static inline void nx_workqueues(void)
 #endif /* CONFIG_SCHED_LPWORK */
 
 #ifdef CONFIG_LIBC_USRWORK
+#  if !defined(CONFIG_BUILD_PROTECTED) || \
+      (!defined(CONFIG_NUTTX_USERSPACE) || (CONFIG_NUTTX_USERSPACE) == 0)
+	/* TizenRT binary separation: there is no userspace image, so there is
+	 * no USERSPACE->work_usrstart to call.  The common binary's
+	 * preapp_start() starts its own user work queue (CONFIG_SCHED_USRWORK).
+	 */
+
+	UNUSED(pid);
+#  else
 	/* Start the user-space work queue */
 
 	DEBUGASSERT(USERSPACE->work_usrstart != NULL);
 	pid = USERSPACE->work_usrstart();
 	DEBUGASSERT(pid > 0);
 	UNUSED(pid);
+#  endif
 #endif
 }
 
@@ -339,6 +349,8 @@ static inline void nx_start_application(void)
 #endif
 	int ret;
 
+	lowsyslog("<NB1>");
+
 #ifdef CONFIG_ETC_ROMFS
 	nx_romfsetc();
 #endif
@@ -351,6 +363,8 @@ static inline void nx_start_application(void)
 	boards_trace_begin();
 	board_late_initialize();
 	boards_trace_end();
+
+	lowsyslog("<NB2>");
 #endif
 
 #ifdef CONFIG_SE
@@ -410,7 +424,17 @@ static inline void nx_start_application(void)
 
 	sinfo("Starting init thread\n");
 
-#  ifdef CONFIG_BUILD_PROTECTED
+#  if defined(CONFIG_BUILD_PROTECTED) && \
+      (!defined(CONFIG_NUTTX_USERSPACE) || (CONFIG_NUTTX_USERSPACE) == 0)
+	/* TizenRT binary separation: there is no userspace image, so there is
+	 * no USERSPACE->us_entrypoint to spawn.  The binary manager started
+	 * below loads the common binary and starts its entry (preapp_start),
+	 * exactly as the legacy TizenRT os_do_appstart() did. */
+
+	ret = 1;
+	UNUSED(ret);
+
+#  elif defined(CONFIG_NUTTX_USERSPACE) && (CONFIG_NUTTX_USERSPACE) != 0
 	DEBUGASSERT(USERSPACE->us_entrypoint != NULL);
 	ret = task_spawn(CONFIG_INIT_ENTRYNAME,
 	                 USERSPACE->us_entrypoint,

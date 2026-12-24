@@ -70,8 +70,8 @@
  * allocate in a block
  */
 
-#define NUM_PENDING_ACTIONS      4
-#define NUM_SIGNALS_PENDING      4
+#define NUM_PENDING_ACTIONS      16
+#define NUM_SIGNALS_PENDING      16
 
 /****************************************************************************
  * Public Type Definitions

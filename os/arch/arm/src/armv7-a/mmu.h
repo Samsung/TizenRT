@@ -637,6 +637,22 @@
                               PMD_STRONGLY_ORDERED | PMD_SECT_DOM(0) | \
                               PMD_SECT_XN)
 
+/* User-accessible RAM (CONFIG_BUILD_PROTECTED).  This port runs with the
+ * legacy AP encoding (SCTLR.AFE=0), where AP[1:0]=11 means privileged RW +
+ * user RW.  MMU_USERMEMFLAGS is MMU_MEMFLAGS with only the AP field
+ * widened; MMU_L2_USERMEMFLAGS is the matching small-page flag. */
+
+#ifdef CONFIG_SMP
+#define MMU_USERMEMFLAGS     (PMD_TYPE_SECT | PMD_SECT_AP_RW012 | \
+                              PMD_CACHEABLE | PMD_SECT_S | PMD_SECT_DOM(0))
+#define MMU_L2_USERMEMFLAGS  (PTE_TYPE_SMALL | PTE_WRITE_BACK | PTE_S | \
+                              PTE_AP_RW012)
+#else
+#define MMU_USERMEMFLAGS     (PMD_TYPE_SECT | PMD_SECT_AP_RW012 | \
+                              PMD_CACHEABLE | PMD_SECT_DOM(0))
+#define MMU_L2_USERMEMFLAGS  (PTE_TYPE_SMALL | PTE_WRITE_BACK | PTE_AP_RW012)
+#endif
+
 /* MMU Flags for each type memory region (level 1 and 2) */
 
 #define MMU_L1_TEXTFLAGS      (PMD_TYPE_PTE | PMD_PTE_DOM(0))
@@ -664,8 +680,14 @@
 #define MMU_L2_IOFLAGS        (PTE_TYPE_SMALL | PTE_DEVICE | PTE_AP_RW1)
 #define MMU_L2_STRONGLY_ORDER (PTE_TYPE_SMALL | PTE_STRONGLY_ORDER | PTE_AP_RW1)
 
-#define MMU_L1_PGTABFLAGS     (PMD_TYPE_PTE | PMD_PTE_PXN | PTE_WRITE_THROUGH | \
-                               PMD_PTE_DOM(0))
+/* Keep the descriptor bits identical to the legacy vendor encoding
+ * (PMD_TYPE_PTE | PMD_PTE_NS | PMD_PTE_DOM(0), i.e. C set, bit[2] clear):
+ * the table walk must stay non-bufferable.  Adding PMD_PTE_PXN(1<<2)
+ * here changed every module-L2 table descriptor from 0x9 to 0xd and
+ * correlates with deterministic L2 permission faults on the second
+ * core (see cancel_test 6).
+ */
+#define MMU_L1_PGTABFLAGS     (PMD_TYPE_PTE | PTE_WRITE_THROUGH | PMD_PTE_DOM(0))
 #define MMU_L2_PGTABFLAGS     (PTE_TYPE_SMALL | PTE_WRITE_THROUGH | PTE_AP_RW1)
 
 #define MMU_L1_VECTORFLAGS    (PMD_TYPE_PTE | PMD_PTE_PXN | PMD_PTE_DOM(0))
@@ -695,6 +717,19 @@
 
 #ifdef CONFIG_ARCH_ADDRENV
 #  define ALL_PGTABLE_SIZE (PGTABLE_SIZE * CONFIG_SMP_NCPUS)
+#elif defined(CONFIG_APP_BINARY_SEPARATION)
+/* TizenRT binary separation: the reserved region at the top of the DRAM
+ * holds the kernel L1 table, one L1 table per application plus the common
+ * binary, and CONFIG_NUM_L2_PER_APP L2 tables for each of them (see
+ * L1_PGTBL_SIZE / L2_PGTBL_SIZE below).  The total is rounded up to a
+ * multiple of PGTABLE_SIZE so that PGTABLE_BASE stays 16K-aligned.  This
+ * restores the reservation made by the legacy ap_core/ameba_app_start.c
+ * (0x10000 for two applications).
+ */
+#  define ALL_PGTABLE_SIZE \
+	((((PGTABLE_SIZE) * (2 + (CONFIG_NUM_APPS))) + \
+	  ((CONFIG_NUM_APPS) + 1) * (CONFIG_NUM_L2_PER_APP) * 1024 + \
+	  (PGTABLE_SIZE) - 1) / (PGTABLE_SIZE) * (PGTABLE_SIZE))
 #else
 #  define ALL_PGTABLE_SIZE PGTABLE_SIZE
 #endif
@@ -1703,6 +1738,105 @@ void mmu_l2_map_pages(const struct page_mapping_s *mappings,
 #ifndef CONFIG_ARCH_ROMPGTABLE
 void mmu_invalidate_region(uintptr_t vstart, size_t size);
 #endif
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+/* TizenRT 4.0 app page-table extension macros, restored for
+ * binfmt_pgtable.c (TD-BUILD-02). */
+
+/* Access permission aliases (short-descriptor AP[2:0] model) */
+
+#define PMD_SECT_AP_NONE    (0)
+#define PMD_SECT_AP_RW12    (PMD_SECT_AP0)
+#define PMD_SECT_AP_RW12_R0 (PMD_SECT_AP1)
+#define PMD_SECT_AP_RW012   (PMD_SECT_AP0 | PMD_SECT_AP1)
+#define PMD_SECT_AP_R12     (PMD_SECT_AP0 | PMD_SECT_AP2)
+#define PMD_SECT_AP_R012    (PMD_SECT_AP0 | PMD_SECT_AP1 | PMD_SECT_AP2)
+#define PMD_SECT_AP_RW1     PMD_SECT_AP_RW12
+#define PMD_SECT_AP_RW01    PMD_SECT_AP_RW012
+#define PMD_SECT_AP_R1      PMD_SECT_AP_R12
+#define PMD_SECT_AP_R01     PMD_SECT_AP_R012
+
+#define PTE_AP_NONE         (0)
+#define PTE_AP_RW12         (PTE_AP0)
+#define PTE_AP_RW12_R0      (PTE_AP1)
+#define PTE_AP_RW012        (PTE_AP0 | PTE_AP1)
+#define PTE_AP_R12          (PTE_AP0 | PTE_AP2)
+#define PTE_AP_R012         (PTE_AP0 | PTE_AP1 | PTE_AP2)
+#define PTE_AP_RW1          PTE_AP_RW12
+#define PTE_AP_RW01         PTE_AP_RW012
+#define PTE_AP_R1           PTE_AP_R12
+#define PTE_AP_R01          PTE_AP_R012
+
+#ifndef PMD_SECT_NS
+#define PMD_SECT_NS         (1 << 19)	/* Bit 19: Non-secure bit */
+#endif
+
+#ifndef PTE_SMALL_XN
+#define PTE_SMALL_XN        (1 << 0)	/* Bit 0: Execute-never bit */
+#endif
+
+#ifndef MMU_L2_MEMFLAGS
+#ifdef CONFIG_SMP
+#define MMU_L2_MEMFLAGS     (PTE_TYPE_SMALL | PTE_AP_RW1 | PMD_CACHEABLE | PTE_S)
+#else
+#define MMU_L2_MEMFLAGS     (PTE_TYPE_SMALL | PTE_AP_RW1 | PMD_CACHEABLE)
+#endif
+#endif
+
+/* Mapped section size */
+
+#ifndef SECTION_SHIFT
+#define SECTION_SHIFT       (20)
+#define SECTION_SIZE        (1 << SECTION_SHIFT)	/* 1Mb */
+#define SECTION_MASK        (SECTION_SIZE - 1)
+#endif
+
+#define SMALL_PAGE_SHIFT    (12)
+#define SMALL_PAGE_SIZE     (1 << SMALL_PAGE_SHIFT)	/* 4Kb */
+#define SMALL_PAGE_MASK     (SMALL_PAGE_SIZE - 1)
+
+/* App page table layout: one L1 table (16KB) per kernel/app plus
+ * CONFIG_NUM_L2_PER_APP L2 tables (1KB) per app and the common binary */
+
+#define L1_PGTBL_SIZE       (16384)
+#define L1_PGTBL_ALIGNMENT  (16384)
+#define L1_PGTBL_NENTRIES   (4096)
+#define L2_PGTBL_SIZE       (1024)
+#define L2_PGTBL_ALIGNMENT  (1024)
+#define L2_PGTBL_NENTRIES   (256)
+
+#ifdef CONFIG_SMP
+#define MMU_APP_L1_RO       (PMD_TYPE_SECT | PMD_SECT_AP_R01 | PMD_CACHEABLE | \
+                             PMD_SECT_DOM(0) | PMD_SECT_XN | PMD_SECT_NS)
+#define MMU_APP_L1_ROX      (PMD_TYPE_SECT | PMD_SECT_AP_R01 | PMD_CACHEABLE | \
+                             PMD_SECT_DOM(0) | PMD_SECT_NS)
+#define MMU_APP_L1_RW       (PMD_TYPE_SECT | PMD_SECT_AP_RW01 | PMD_CACHEABLE | \
+                             PMD_SECT_S | PMD_SECT_DOM(0) | PMD_SECT_XN | PMD_SECT_NS)
+#define MMU_APP_L1_RWX      (PMD_TYPE_SECT | PMD_SECT_AP_RW01 | PMD_CACHEABLE | \
+                             PMD_SECT_S | PMD_SECT_DOM(0) | PMD_SECT_NS)
+#else
+#define MMU_APP_L1_RO       (PMD_TYPE_SECT | PMD_SECT_AP_R01 | PMD_CACHEABLE | \
+                             PMD_SECT_DOM(0) | PMD_SECT_XN | PMD_SECT_NS)
+#define MMU_APP_L1_ROX      (PMD_TYPE_SECT | PMD_SECT_AP_R01 | PMD_CACHEABLE | \
+                             PMD_SECT_DOM(0) | PMD_SECT_NS)
+#define MMU_APP_L1_RW       (PMD_TYPE_SECT | PMD_SECT_AP_RW01 | PMD_CACHEABLE | \
+                             PMD_SECT_DOM(0) | PMD_SECT_XN | PMD_SECT_NS)
+#define MMU_APP_L1_RWX      (PMD_TYPE_SECT | PMD_SECT_AP_RW01 | PMD_CACHEABLE | \
+                             PMD_SECT_DOM(0) | PMD_SECT_NS)
+#endif
+
+#define MMU_APP_L2_RO       (PTE_TYPE_SMALL | PMD_CACHEABLE | PTE_AP_R01 | PTE_SMALL_XN)
+#define MMU_APP_L2_ROX      (PTE_TYPE_SMALL | PMD_CACHEABLE | PTE_AP_R01)
+#ifdef CONFIG_SMP
+#define MMU_APP_L2_RW       (PTE_TYPE_SMALL | PMD_CACHEABLE | PTE_AP_RW01 | PTE_SMALL_XN | PTE_S)
+#define MMU_APP_L2_RWX      (PTE_TYPE_SMALL | PMD_CACHEABLE | PTE_AP_RW01 | PTE_S)
+#else
+#define MMU_APP_L2_RW       (PTE_TYPE_SMALL | PMD_CACHEABLE | PTE_AP_RW01 | PTE_SMALL_XN)
+#define MMU_APP_L2_RWX      (PTE_TYPE_SMALL | PMD_CACHEABLE | PTE_AP_RW01)
+#endif
+
+void mmu_dump_app_pgtbl(void);
+#endif /* CONFIG_APP_BINARY_SEPARATION */
 
 #undef EXTERN
 #ifdef __cplusplus

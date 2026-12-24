@@ -75,6 +75,14 @@
 		msr	spsr_fsxc, r2
 	.endm
 
+/* The suspend/resume paths below use classic ARM encodings (full register
+ * list, post-increment transfers), so assemble this file in ARM state
+ * regardless of the -mthumb default of the toolchain flags.
+ */
+
+	.syntax	unified
+	.arm
+
 .align 4
 .section	.ps_boot, "ax"
 .global	cpu_suspend

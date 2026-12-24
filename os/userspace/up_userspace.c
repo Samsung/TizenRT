@@ -51,7 +51,6 @@ extern uint32_t _edata;
 extern uint32_t _sdata_app;
 extern uint32_t _sapp_heap;
 extern uint32_t _eapp_heap;
-extern uint32_t _my_entry;
 extern uint32_t _sctors;
 extern uint32_t _ectors;
 extern uint32_t _eapp_flash;
@@ -60,11 +59,25 @@ extern uint32_t _eapp_ram;
 
 extern int main(int argc, char **argv);
 
+/* TizenRT application init entry (apps/system/init/init.c); the kernel
+ * starts the init thread at USERSPACE->us_entrypoint (TD-KERNEL-06). */
+
+extern int preapp_start(int argc, char *argv[]);
+
+#ifdef CONFIG_LIBC_USRWORK
+extern int work_usrstart(void);
+#endif
+
+/* User-side startup trampoline and heap object (defined in libc/user image) */
+
+extern void nxtask_startup(main_t entrypt, int argc, FAR char *argv[]);
+extern struct mm_heap_s *g_mmheap;
+
 #ifdef CONFIG_LIBCXX_EXCEPTION
 extern uint32_t __exidx_start;
 extern uint32_t __exidx_end;
 
-extern int up_init_exidx(_Unwind_Ptr start, _Unwind_Ptr end, void * text_start, void * text_end, int bin_idx);
+extern int up_init_exidx(void *start, void *end, void *text_start, void *text_end, int bin_idx);
 #endif
 #endif
 
@@ -77,28 +90,49 @@ extern int up_init_exidx(_Unwind_Ptr start, _Unwind_Ptr end, void * text_start, 
 /****************************************************************************
  * Public Data
  ****************************************************************************/
+
+/* TizenRT: user heap handle exposed to the kernel through this table */
+
+#ifdef CONFIG_MM_KERNEL_HEAP
+static struct userspace_data_s g_userspace_data = {
+	.us_heap = &g_mmheap
+};
+#endif
+
 const struct userspace_s userspace __attribute__((section(".userspace"))) = {
 	/* Task/thread startup routines */
-	.task_startup = task_startup,
-#ifndef CONFIG_DISABLE_PTHREAD
-	.pthread_startup = pthread_startup,
-#endif
+	.task_startup = nxtask_startup,
 	/* Signal handler trampoline */
-#ifndef CONFIG_DISABLE_SIGNALS
+#if defined(CONFIG_ENABLE_ALL_SIGNALS) && !defined(CONFIG_DISABLE_SIGNALS)
 	.signal_handler = up_signal_handler,
 #endif
 
+	/* User-space work queue support */
+#ifdef CONFIG_LIBC_USRWORK
+	.work_usrstart = work_usrstart,
+#endif
+
+	/* User data (heap handle) interface */
+#ifdef CONFIG_MM_KERNEL_HEAP
+	.us_data = &g_userspace_data,
+#endif
+
+	/* General memory map */
 #ifdef CONFIG_XIP_ELF
-	.text_start = &_stext_flash,
-	.bss_start = &_sbss,
-	.bss_end = &_ebss,
-	.data_start_in_ram = &_sdata,
-	.data_end_in_ram = &_edata,
-	.data_start_in_flash = &_sdata_app,
+	/* The kernel spawns the init thread at this entry; TizenRT's
+	 * protected-build entry is preapp_start (apps/system/init). */
+	.us_entrypoint = preapp_start,
+	.us_textstart = (uintptr_t)&_stext_flash,
+	.us_textend = (uintptr_t)&_eapp_flash,
+	.us_bssstart = (uintptr_t)&_sbss,
+	.us_bssend = (uintptr_t)&_ebss,
+	.us_datasource = (uintptr_t)&_sdata_app,
+	.us_datastart = (uintptr_t)&_sdata,
+	.us_dataend = (uintptr_t)&_edata,
+	.us_heapend = (uintptr_t)&_eapp_heap,
 	.heap_start = &_sapp_heap,
-	.heap_end = &_eapp_heap,
 	.sctors = &_sctors,
-        .ectors = &_ectors,
+	.ectors = &_ectors,
 	.flash_end = &_eapp_flash,
 	.ram_start = &_sapp_ram,
 	.ram_end = &_eapp_ram,

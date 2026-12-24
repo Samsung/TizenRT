@@ -61,8 +61,75 @@
 #include <tinyara/i2c.h>
 #include <tinyara/fs/fs.h>
 #include <tinyara/fs/ioctl.h>
+#include <tinyara/kmalloc.h>
 
 #include <semaphore.h>
+
+/******************************************************************************
+ * Private Types
+ *****************************************************************************/
+/* NuttX 12.13 carries the address/frequency in every struct i2c_msg_s
+ * instead of keeping them in the bus handle, so the legacy
+ * I2C_SLAVE / I2C_TENBIT / I2C_FREQUENCY ioctl state is buffered here
+ * per registered bus (TD-BUILD-02). */
+
+struct i2c_uio_dev_s {
+	FAR struct i2c_master_s *master;	/* The underlying bus handle */
+	uint32_t frequency;			/* Buffered I2C_FREQUENCY value */
+	uint16_t addr;				/* Buffered I2C_SLAVE value */
+	uint16_t nbits;				/* Buffered I2C_TENBIT value (7/10) */
+};
+
+#define I2C_UIO_NDEV 4
+
+static struct i2c_uio_dev_s g_i2c_uio[I2C_UIO_NDEV];
+
+/******************************************************************************
+ * Private Functions
+ *****************************************************************************/
+
+static FAR struct i2c_uio_dev_s *i2c_uio_state(FAR struct inode *inode)
+{
+	FAR struct i2c_master_s *master = (FAR struct i2c_master_s *)inode->i_private;
+	int i;
+
+	for (i = 0; i < I2C_UIO_NDEV; i++) {
+		if (g_i2c_uio[i].master == master) {
+			return &g_i2c_uio[i];
+		}
+	}
+
+	return NULL;
+}
+
+static int i2c_uio_transfer(FAR struct i2c_uio_dev_s *dev,
+				FAR struct i2c_uio_msg_s *umsg, int count)
+{
+	FAR struct i2c_msg_s *kmsg;
+	int ret;
+	int i;
+
+	kmsg = (FAR struct i2c_msg_s *)kmm_malloc(count * sizeof(*kmsg));
+	if (kmsg == NULL) {
+		return -ENOMEM;
+	}
+
+	for (i = 0; i < count; i++) {
+		kmsg[i].frequency = dev->frequency;
+		kmsg[i].addr = umsg[i].addr;
+		kmsg[i].flags = umsg[i].flags;
+		if (dev->nbits == 10) {
+			kmsg[i].flags |= I2C_M_TEN;
+		}
+		kmsg[i].buffer = umsg[i].buffer;
+		kmsg[i].length = umsg[i].length;
+	}
+
+	ret = I2C_TRANSFER(dev->master, kmsg, count);
+
+	kmm_free(kmsg);
+	return ret;
+}
 
 /******************************************************************************
  * Private Variables
@@ -189,9 +256,21 @@ static int i2c_uio_close(FAR struct file *filep)
 static ssize_t i2c_uioread(FAR struct file *filep, FAR char *buffer, size_t buflen)
 {
 	FAR struct inode *inode = filep->f_inode;
-	FAR struct i2c_dev_s *dev = inode->i_private;
+	FAR struct i2c_uio_dev_s *dev = i2c_uio_state(inode);
+	struct i2c_msg_s msg;
 
-	return I2C_READ(dev, (uint8_t *)buffer, buflen);
+	if (dev == NULL) {
+		return -ENODEV;
+	}
+
+	memset(&msg, 0, sizeof(msg));
+	msg.frequency = dev->frequency;
+	msg.addr = dev->addr;
+	msg.flags = I2C_M_READ | (dev->nbits == 10 ? I2C_M_TEN : 0);
+	msg.buffer = (FAR uint8_t *)buffer;
+	msg.length = buflen;
+
+	return I2C_TRANSFER(dev->master, &msg, 1);
 }
 
 /****************************************************************************
@@ -206,9 +285,21 @@ static ssize_t i2c_uioread(FAR struct file *filep, FAR char *buffer, size_t bufl
 static ssize_t i2c_uiowrite(FAR struct file *filep, FAR const char *buffer, size_t buflen)
 {
 	FAR struct inode *inode = filep->f_inode;
-	FAR struct i2c_dev_s *dev = inode->i_private;
+	FAR struct i2c_uio_dev_s *dev = i2c_uio_state(inode);
+	struct i2c_msg_s msg;
 
-	return I2C_WRITE(dev, (uint8_t *)buffer, buflen);
+	if (dev == NULL) {
+		return -ENODEV;
+	}
+
+	memset(&msg, 0, sizeof(msg));
+	msg.frequency = dev->frequency;
+	msg.addr = dev->addr;
+	msg.flags = (dev->nbits == 10 ? I2C_M_TEN : 0);
+	msg.buffer = (FAR uint8_t *)buffer;
+	msg.length = buflen;
+
+	return I2C_TRANSFER(dev->master, &msg, 1);
 }
 
 /****************************************************************************
@@ -223,37 +314,36 @@ static ssize_t i2c_uiowrite(FAR struct file *filep, FAR const char *buffer, size
 static int i2c_uioctrl(FAR struct file *filep, int cmd, unsigned long arg)
 {
 	int32_t ret;
-	int addr;
-	int32_t freq;
 	FAR struct inode *inode = filep->f_inode;
-	FAR struct i2c_dev_s *dev = inode->i_private;
+	FAR struct i2c_uio_dev_s *dev = i2c_uio_state(inode);
 #ifdef CONFIG_I2C_TRANSFER
 	FAR struct i2c_rdwr_ioctl_data_s *rdwr;
 #endif
 
+	if (dev == NULL) {
+		return -ENODEV;
+	}
+
 	switch (cmd) {
 	case I2C_SLAVE:
 	case I2C_SLAVE_FORCE:
-		addr = *((int *)arg);
-		ret = I2C_SETADDRESS(dev, addr, -1);
+		dev->addr = (uint16_t)(*((int *)arg));
+		ret = OK;
 		break;
 	case I2C_TENBIT:
 		/* 0 for 7 bit addrs, != 0 for 10 bit */
-		if (arg == 0) {
-			ret = I2C_SETADDRESS(dev, -1, 7);
-		} else {
-			ret = I2C_SETADDRESS(dev, -1, 10);
-		}
+		dev->nbits = (arg == 0) ? 7 : 10;
+		ret = OK;
 		break;
 #ifdef CONFIG_I2C_TRANSFER
 	case I2C_RDWR:
 		rdwr = (struct i2c_rdwr_ioctl_data_s *)(arg);
-		ret = I2C_TRANSFER(dev, rdwr->msgs, rdwr->nmsgs);
+		ret = i2c_uio_transfer(dev, rdwr->msgs, (int)rdwr->nmsgs);
 		break;
 #endif
 	case I2C_FREQUENCY:
-		freq = *((uint32_t *)arg);
-		ret = I2C_SETFREQUENCY(dev, freq);
+		dev->frequency = *((uint32_t *)arg);
+		ret = OK;
 		break;
 
 	default:
@@ -274,6 +364,26 @@ static int i2c_uioctrl(FAR struct file *filep, int cmd, unsigned long arg)
  ****************************************************************************/
 int i2c_uioregister(FAR const char *path, FAR struct i2c_dev_s *dev)
 {
+	int i;
+
 	dbg("Registering %s\n", path);
+
+	/* Bind a state slot to this bus handle (the legacy struct
+	 * i2c_dev_s is layout-identical to struct i2c_master_s) */
+
+	for (i = 0; i < I2C_UIO_NDEV; i++) {
+		if (g_i2c_uio[i].master == NULL) {
+			g_i2c_uio[i].master = (FAR struct i2c_master_s *)dev;
+			g_i2c_uio[i].frequency = 100000;
+			g_i2c_uio[i].addr = 0;
+			g_i2c_uio[i].nbits = 7;
+			break;
+		}
+	}
+
+	if (i >= I2C_UIO_NDEV) {
+		return -ENOSPC;
+	}
+
 	return register_driver(path, &g_i2cops, 0666, dev);
 }

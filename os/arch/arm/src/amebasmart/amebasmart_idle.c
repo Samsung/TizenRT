@@ -119,8 +119,9 @@ void up_idle(void)
 	nxsched_process_timer();
 #else
 
-#ifdef CONFIG_PM
-	/* set core to WFE */
+#if defined(CONFIG_PM) && defined(CONFIG_AMEBASMART_IDLE_WFE)
+	/* set core to WFE (untested on this SoC; busy-wait idle is used by
+	 * default, matching the TizenRT 4.0 behaviour) (TD-BUILD-02). */
 	__asm("WFE");
 #endif
 

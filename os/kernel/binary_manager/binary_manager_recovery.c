@@ -89,15 +89,25 @@ static void binary_manager_recover_tcb(struct tcb_s *tcb)
 	}
 
 	if (state == TSTATE_WAIT_SEM) {
-		sem = tcb->waitsem;
-		ASSERT(sem != NULL && sem->semcount < 0);
-		sem_canceled(tcb, sem);
-		sem->semcount++;
-		if ((sem->flags & FLAGS_SEM_MUTEX) != 0) {
-			DEBUGASSERT(sem->semcount < 2);
-		}
+		sem = (FAR sem_t *)tcb->waitobj;
+		DEBUGASSERT(sem != NULL);
 
-		tcb->waitsem = NULL;
+		if (sem != NULL) {
+			/* Cancel the pending wait exactly like sem_waitirq.c does:
+			 * restore the priorities taken for the wait, unlink the task
+			 * from the semaphore waitlist and undo the count decrement
+			 * performed when the task blocked.  (NuttX 12.13.0 port)
+			 */
+
+			nxsem_canceled(tcb, sem);
+			dq_rem((FAR dq_entry_t *)tcb, SEM_WAITLIST(sem));
+
+			if (!NXSEM_IS_MUTEX(sem)) {
+				sem->val.semcount++;
+			}
+
+			tcb->waitobj = NULL;
+		}
 	} else if (state == TSTATE_WAIT_MQNOTEMPTY) {
 		ASSERT(tcb->msgwaitq && tcb->msgwaitq->nwaitnotempty > 0);
 		tcb->msgwaitq->nwaitnotempty--;

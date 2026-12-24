@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 #include <tinyara/config.h>
+#include <debug.h>
 /* Scheduler includes. */
 #ifndef CONFIG_PLATFORM_TIZENRT_OS
 #include "FreeRTOS.h"
@@ -45,9 +46,13 @@ void app_start(void)
 	arm_gic_set_CUTVersion(SYSCFG_RLVersion());
 #endif
 
+	lowsyslog("<A1>");
+
 	RTK_LOG_MASK(LEVEL_ERROR, 0xFFFFFFFF);
 
 	pinmap_init();
+
+	lowsyslog("<A2>");
 #ifndef CONFIG_PLATFORM_TIZENRT_OS
 #if defined (__GNUC__)
 	extern void __libc_init_array(void);

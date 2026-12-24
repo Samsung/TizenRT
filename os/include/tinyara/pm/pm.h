@@ -471,6 +471,17 @@ int pm_domain_unregister(FAR struct pm_domain_s *domain);
 void pm_idle(void);
 
 /****************************************************************************
+ * TizenRT 4.0 legacy PM activity/stay API, kept for boardctl
+ * (BOARDIOC_PM_*); implemented in pm/pm_compat.c (TD-BUILD-02).
+ ****************************************************************************/
+
+void pm_activity(int domain, int priority);
+void pm_stay(int domain, enum pm_state_e state);
+void pm_relax(int domain, enum pm_state_e state);
+int pm_staycount(int domain, enum pm_state_e state);
+enum pm_state_e pm_querystate(int domain);
+
+/****************************************************************************
  * Name: pm_suspend
  *
  * Description:

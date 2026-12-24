@@ -152,13 +152,20 @@ $(LIBRARIES_DIR)$(DELIM)libuarch$(LIBEXT): $(ARCH_SRC)$(DELIM)libuarch$(LIBEXT)
 	$(Q) install $(ARCH_SRC)$(DELIM)libuarch$(LIBEXT) $(LIBRARIES_DIR)$(DELIM)libuarch$(LIBEXT)
 
 libxx$(DELIM)libcxx$(LIBEXT): context
-	$(Q) $(MAKE) $(JOBS) -C $(LIB_DIR)$(DELIM)libxx TOPDIR="$(TOPDIR)" libcxx$(LIBEXT) KERNEL=n
-ifeq ($(CONFIG_LIBCXX),y)
-	$(Q) $(MAKE) $(JOBS) -C $(EXTDIR)$(DELIM)libcxx TOPDIR="$(TOPDIR)" all KERNEL=n
-endif
+# CONFIG_LIBCXX selects the libs/libxx libcxx port (versioned tarball,
+# its headers linked into os/include/libcxx).  However, on this board
+# ARCHXXINCLUDES still puts external/include/libcxx (the legacy LLVM 3.x
+# headers) on the include path first for every C++ translation unit
+# (framework, external, apps), so the ABI-compatible *implementation*
+# must be the legacy external/libcxx .cxx port that ships with those
+# headers.  Build it here and let the install rule below publish it as
+# $(LIBRARIES_DIR)/libcxx.a.  The BIN= override redirects the archive
+# into external/libcxx (its Makefile default, $(TOPDIR)/../lib/libxx,
+# does not exist in this tree).
+	$(Q) $(MAKE) $(JOBS) -C $(EXTDIR)$(DELIM)libcxx TOPDIR="$(TOPDIR)" KERNEL=n BIN=libcxx$(LIBEXT) all
 
 $(LIBRARIES_DIR)$(DELIM)libcxx$(LIBEXT): libxx$(DELIM)libcxx$(LIBEXT)
-	$(Q) install $(LIB_DIR)$(DELIM)libxx$(DELIM)libcxx$(LIBEXT) $(LIBRARIES_DIR)$(DELIM)libcxx$(LIBEXT)
+	$(Q) install $(EXTDIR)$(DELIM)libcxx$(DELIM)libcxx$(LIBEXT) $(LIBRARIES_DIR)$(DELIM)libcxx$(LIBEXT)
 
 $(APPDIR)$(DELIM)libapps$(LIBEXT): context
 	$(Q) $(MAKE) $(JOBS) -C $(APPDIR) TOPDIR="$(TOPDIR)" EXTDIR="$(EXTDIR)" libapps$(LIBEXT) KERNEL=n

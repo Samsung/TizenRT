@@ -115,6 +115,13 @@ int mm_check_heap_corruption(struct mm_heap_s *heap)
 	mmsize_t node_size = 0;			/* Cached node->size to prevent re-reading from corrupted heap */
 	uint32_t heap_start = 0;	/* Heap start address for bounds validation */
 	uint32_t heap_end = 0;		/* Heap end address for bounds validation */
+
+	/* Early-boot diagnostic: buffered dbg() output is invisible before the
+	 * logtask runs; print this marker directly to the UART instead. */
+	lowsyslog("<HC>heap=%08x start=%08x end=%08x\n",
+		  (unsigned)(uintptr_t)heap,
+		  (unsigned)(uintptr_t)heap->mm_heapstart[0],
+		  (unsigned)(uintptr_t)heap->mm_heapend[0] + SIZEOF_MM_ALLOCNODE);
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 	pid_t prev_pid = 0;		/* Cached prev->pid */
 	bool has_prevtoprev = false;	/* Cached prevtoprev != NULL check */
@@ -326,7 +333,10 @@ int mm_check_heap_corruption(struct mm_heap_s *heap)
 			
 			mfdbg("Dumping start: 0x%08x, Dumping end: 0x%08x\n", dump_addr_start, dump_addr_end);
 			mfdbg("Dumping the corrupted heap area\n");
-			mm_dump_heap_region(dump_addr_start, dump_addr_end);
+			/* Full hex dump walks the corrupt node chain and can itself
+			 * fault before the logtask is up; print the range only. */
+			lowsyslog("<HC>corrupt dump suppressed, range=%08x..%08x node=%08x\n",
+				  dump_addr_start, dump_addr_end, (unsigned)(uintptr_t)node);
 #endif
 			return -1;
 		}

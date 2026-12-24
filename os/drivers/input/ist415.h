@@ -480,7 +480,7 @@ struct ist415_dev_s {
 
 	struct pm_domain_s *pm_domain;
 
-	WDOG_ID wdog;
+	FAR struct wdog_s *wdog;
 	struct work_s work;
 };
 

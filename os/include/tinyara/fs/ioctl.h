@@ -388,6 +388,18 @@
                                            * OUT: None (ioctl return value provides
                                            *      success/failure indication). */
 
+/* Restored from the TizenRT enhanced SMART driver.  The legacy numbers
+ * (_BIOC(0x000b)/_BIOC(0x000c)) are occupied here by BIOC_DEBUGCMD and
+ * BIOC_GEOMETRY, so these commands are re-slotted to the next free codes;
+ * both the SMART driver and its callers compile against this header, so
+ * only the names and uniqueness matter.
+ */
+
+#define BIOC_BULKERASE  _BIOC(0x0012)     /* Request Bulk erase to block driver
+                                           */
+#define BIOC_CORRUPTION _BIOC(0x0013)     /* Request corrupt blocks for testing
+                                           */
+
 /* NuttX MTD driver ioctl definitions ***************************************/
 
 #define _MTDIOCVALID(c)   (_IOC_TYPE(c)==_MTDIOCBASE)
@@ -636,6 +648,9 @@
 
 #define _GPIOCVALID(c)    (_IOC_TYPE(c)==_GPIOBASE)
 #define _GPIOC(nr)        _IOC(_GPIOBASE,nr)
+/* TizenRT 4.0 name for _GPIOC(), kept for the synced GPIO driver and
+ * tinyara/gpio.h (TD-BUILD-02). */
+#define _GPIOIOC(nr)      _GPIOC(nr)
 
 /* Contactless driver ioctl definitions *************************************/
 
@@ -868,6 +883,33 @@
 /* Compress driver ioctl definitions ****************************************/
 
 #define _COMPIOCVALID(c)      (_IOC_TYPE(c) == _COMPBASE)
+
+/* Mminfo driver ioctl commands *********************************************/
+
+/* TizenRT legacy note: these commands used base 0x2200 before the NuttX
+ * 12.13.0 sync, where that number space has since been assigned to the
+ * SPI driver.  The mminfo ioctls now live at their own base.
+ */
+
+#define _MMINFOBASE     (0x4a00) /* Mminfo device ioctl commands */
+
+#define _MMINFOIOCVALID(c)      (_IOC_TYPE(c) == _MMINFOBASE)
+#define _MMINFOIOC(nr)          _IOC(_MMINFOBASE, nr)
+
+#define MMINFOIOC_HEAP               _MMINFOIOC(0x0001)
+#define MMINFOIOC_PARSE              _MMINFOIOC(0x0002)
+#define MMINFOIOC_MNG_ALLOCFAIL      _MMINFOIOC(0x0003)
+#define MMINFOIOC_GC                 _MMINFOIOC(0x0004)
+
+/* TizenRT seclink device ioctl commands.
+ * Note: the legacy base was (0x2500) which is now used by _USBCBASE in the
+ * NuttX 12.13.0 ioctl space; seclink is moved to the free (0x4b00) slot.
+ */
+
+#define _SECLINKBASE    (0x4b00)	/* seclink ioctl commands */
+
+#define _SECLINKIOCVALID(c)   (_IOC_TYPE(c) == _SECLINKBASE)
+#define _SECLINKIOC(nr)       _IOC(_SECLINKBASE, nr)
 #define _COMPIOC(nr)          _IOC(_COMPBASE, nr)
 
 #define COMPIOC_COMPRESS           _COMPIOC(0x0001)

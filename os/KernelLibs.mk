@@ -123,6 +123,16 @@ ifeq ($(CONFIG_BINFMT_ENABLE),y)
 TINYARALIBS += $(LIBRARIES_DIR)$(DELIM)libbinfmt$(LIBEXT)
 endif
 
+# Add libm for kernel-side math (mipi_lcd sqrtf etc); NuttX 12.13
+# keeps libm as a separate archive and the protected kernel link only
+# pulls the lib* archives listed here (TD-BUILD-02).
+
+ifeq ($(CONFIG_LIBM),y)
+ifneq ($(CONFIG_LIBM_TOOLCHAIN),y)
+TINYARALIBS += $(LIBRARIES_DIR)$(DELIM)libm$(LIBEXT)
+endif
+endif
+
 # Add library for wifi driver
 TINYARALIBS += $(LIBRARIES_DIR)$(DELIM)libwifidriver$(LIBEXT)
 # Add library for wifi stack

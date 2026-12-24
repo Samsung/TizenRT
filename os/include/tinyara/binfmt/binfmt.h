@@ -51,6 +51,8 @@
 
 #include <tinyara/sched.h>
 #include <tinyara/lib/elf.h>
+/* _Unwind_Ptr for the TizenRT exidx registration hook (TD-BUILD-02) */
+#include <unwind.h>
 
 /****************************************************************************
  * Pre-processor Definitions
@@ -66,6 +68,21 @@
 
 typedef CODE void (*binfmt_ctor_t)(void);
 typedef CODE void (*binfmt_dtor_t)(void);
+
+/* TizenRT loader section indices, restored for the synced binfmt
+ * loader (binfmt_loadbinary / libxipelf) and the binary manager
+ * (TD-BUILD-02). */
+
+enum {
+	BIN_TEXT,
+	BIN_CTOR,
+	BIN_DTOR,
+	BIN_RO,
+	BIN_DATA,
+	BIN_BSS,
+	BIN_HEAP,
+	BIN_MAX
+};
 
 /* This describes the file to be loaded.
  *
@@ -105,6 +122,66 @@ struct binary_s {
 #endif
 
 	size_t mapsize;                      /* Size of the mapped address region (needed for munmap) */
+
+	/* TizenRT 4.0 loader extensions, restored for the synced binfmt
+	 * loader and the binary manager (TD-BUILD-02). */
+
+	FAR const char *filename;            /* Full path to the binary to be loaded */
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	struct mm_heap_s *uheap;             /* User heap pointer to allocate memory for sections */
+	uint32_t ramstart;                   /* Start address of ram partition */
+	uint32_t ramsize;                    /* Size of the RAM partition */
+#endif
+
+#ifdef CONFIG_OPTIMIZE_APP_RELOAD_TIME
+	uint32_t reload;                     /* Indicate whether this binary will be reloaded */
+	uint32_t data_backup;                /* Start address of copy of data section */
+#endif
+#ifdef CONFIG_SUPPORT_COMMON_BINARY
+	uint8_t islibrary;                   /* Is this bin object containing a library */
+#ifdef CONFIG_HAVE_CXX
+	uint8_t run_library_ctors;           /* Flag to check if we need to run ctors for common binary */
+#endif
+#endif
+	FAR char *const *argv;               /* Argument list */
+	FAR const struct symtab_s *exports;  /* Table of exported symbols */
+	int nexports;                        /* The number of symbols in exports[] */
+
+	FAR uint32_t sections[BIN_MAX];      /* Allocated sections */
+	FAR size_t sizes[BIN_MAX];           /* Size of sections */
+
+#ifdef CONFIG_XIP_ELF
+	FAR uint32_t flash_region_start;     /* Flash partition start */
+	FAR uint32_t flash_region_end;       /* Flash partition end */
+	FAR uint32_t ram_region_start;       /* RAM region start for app */
+	FAR uint32_t ram_region_end;         /* RAM region end for app */
+#endif
+
+#ifdef CONFIG_BINFMT_CONSTRUCTORS
+	FAR binfmt_ctor_t *ctors;            /* Pointer to a list of constructors */
+	FAR binfmt_dtor_t *dtors;            /* Pointer to a list of destructors */
+	uint16_t nctors;                     /* Number of constructors in the list */
+	uint16_t ndtors;                     /* Number of destructors in the list */
+#endif
+
+#ifdef CONFIG_LIBCXX_EXCEPTION
+	void *exidx_start;                   /* Start of exidx section */
+	void *exidx_end;                     /* End of exidx section */
+	int (*register_exidx)(_Unwind_Ptr start, _Unwind_Ptr end, void *text_start, void *text_end, int bin_idx);
+#endif
+
+	size_t filelen;                      /* Size of binary size, used only when underlying is MTD */
+	size_t offset;                       /* Offset of binary from partition start */
+#ifdef CONFIG_BINARY_MANAGER
+	uint8_t binary_idx;                  /* Index of binary in binary table */
+	uint32_t bin_ver;                    /* version of binary */
+#ifdef CONFIG_OPTIMIZE_APP_RELOAD_TIME
+	char bin_name[BIN_NAME_MAX];         /* Name of binary */
+#else
+	char *bin_name;                      /* Name of binary */
+#endif
+#endif
 
 	/* Start-up information that is provided by the loader, but may be modified
 	 * by the caller between load_module() and exec_module() calls.

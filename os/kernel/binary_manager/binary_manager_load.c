@@ -709,15 +709,30 @@ void binary_manager_release_binary_sem(int bin_idx)
 #endif
 			{
 				if (holder && holder->htcb && holder->htcb->group && holder->htcb->group->tg_binidx == bin_idx) {
-					/* Increase semcount and release itself from holder */
-					sem->semcount++;
+					FAR struct tcb_s *wtcb = holder->htcb;
 
-					if ((sem->flags & FLAGS_SEM_MUTEX) != 0) {
-						DEBUGASSERT(sem->semcount < 2);
+					if (wtcb->task_state == TSTATE_WAIT_SEM && wtcb->waitobj == sem) {
+						/* The holder slot refers to a wait of this semaphore
+						 * by the dying binary's task.  Cancel the wait the
+						 * same way sem_waitirq.c does: drop the holder's
+						 * reference, unlink from the semaphore waitlist,
+						 * restore the wait-side count and make the task
+						 * pending again.  (NuttX 12.13.0 port)
+						 */
+
+						nxsem_canceled(wtcb, sem);
+						dq_rem((FAR dq_entry_t *)wtcb, SEM_WAITLIST(sem));
+
+						if (!NXSEM_IS_MUTEX(sem)) {
+							sem->val.semcount++;
+						}
+
+						wtcb->waitobj = NULL;
+						wtcb->task_state = TSTATE_TASK_PENDING;
+						nxsched_add_readytorun(wtcb);
 					}
 
-					/* And after releasing the kernel sem, there can be a task which waits that sem. So unblock the waiting task. */
-					sem_unblock_task(sem, holder->htcb);
+					holder->counts = 0;
 				}
 			}
 			sem = sq_next(sem);

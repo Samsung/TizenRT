@@ -74,10 +74,10 @@
  * Public Functions
  ************************************************************************/
 
-static void pm_timer_callback(int argc, uint32_t sem)
+static void pm_timer_callback(wdparm_t arg)
 {
 	/* As the timer is expired, give back the semaphore to unlock the thread */
-	sem_post((sem_t *)sem);
+	sem_post((sem_t *)arg);
 }
 
 /************************************************************************
@@ -134,25 +134,16 @@ int pm_sleep(int milliseconds)
 		return ERROR;
 	}
 	flags = enter_critical_section();
-	DEBUGASSERT(rtcb->waitdog == NULL);
-	/* Create wakeup timer */
-	rtcb->waitdog = wd_create();
-	if (!rtcb->waitdog) {
-		set_errno(EAGAIN);
-		pmdbg("Error creating wdog timer\n");
-		goto errout;
-	}
-	/* set this timer as wakeup source */
-	if (wd_setwakeupsource(rtcb->waitdog) != OK) {
-		pmdbg("Error setting wakeup flag to wdog timer\n");
-		wd_delete(rtcb->waitdog);
-		goto errout;
-	}
+	/* The wakeup timer is the per-task embedded watchdog now; the
+	 * kernel users (sem_tickwait etc.) hand &rtcb->waitdog directly
+	 * to the wdog API.  (NuttX 12.13.0 port)
+	 */
+	DEBUGASSERT(!WDOG_ISACTIVE(&rtcb->waitdog));
+
 	/* before going into sleep start the wakeup timer */
-	ret = wd_start(rtcb->waitdog, delay, (wdentry_t)pm_timer_callback, 1, (uint32_t)&pm_sem);
+	ret = wd_start(&rtcb->waitdog, delay, pm_timer_callback, (wdparm_t)&pm_sem);
 	if (ret != OK) {
 		pmdbg("pm_sleep: wd_start failed\n");
-		wd_delete(rtcb->waitdog);
 		goto errout;
 	}
 	/* sem_wait untill the timer expires */
@@ -161,9 +152,8 @@ int pm_sleep(int milliseconds)
 		DEBUGASSERT(ret == 0 || errno == EINTR);
 	} while (ret < 0);
 	/* When the semaphore is freed, make the pm timer free */
-	wd_delete(rtcb->waitdog);
+	wd_cancel(&rtcb->waitdog);
 errout:
-	rtcb->waitdog = NULL;
 	leave_critical_section(flags);
 	sem_destroy(&pm_sem);
 	return ret;

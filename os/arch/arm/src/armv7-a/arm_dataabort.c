@@ -163,6 +163,23 @@ segfault:
 	/* Do not print the abort detail if the security level is high. */
 
 	if (!IS_SECURE_STATE()) {
+		lowsyslog("<DA>pc=%08x dfar=%08x dfsr=%08x lr=%08x r3=%08x sp=%08x "
+			  "cpsr=%08x r0=%08x r1=%08x r2=%08x r12=%08x\n",
+			  (unsigned)regs[REG_PC], (unsigned)dfar, (unsigned)dfsr,
+			  (unsigned)regs[REG_LR], (unsigned)regs[REG_R3],
+			  (unsigned)regs[REG_SP], (unsigned)regs[REG_CPSR],
+			  (unsigned)regs[REG_R0], (unsigned)regs[REG_R1],
+			  (unsigned)regs[REG_R2], (unsigned)regs[REG_R12]);
+		{
+			/* Peek at the top of the aborted context's stack: the first
+			 * four words often reveal the wild-branch origin (saved LR
+			 * chain of the interrupted frame). */
+			FAR uint32_t *sp = (FAR uint32_t *)regs[REG_SP];
+			lowsyslog("<DA>stk=%08x: %08x %08x %08x %08x\n",
+				  (unsigned)(uintptr_t)sp, sp ? (unsigned)sp[0] : 0,
+				  sp ? (unsigned)sp[1] : 0, sp ? (unsigned)sp[2] : 0,
+				  sp ? (unsigned)sp[3] : 0);
+		}
 		_alert("Data abort. PC: %08" PRIx32 " DFAR: %08" PRIx32 " DFSR: %08"
 		       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
 	}
@@ -188,9 +205,29 @@ uint32_t *arm_dataabort(uint32_t *regs, uint32_t dfar, uint32_t dfsr)
 	 * if the security level is high. */
 
 	if (!IS_SECURE_STATE()) {
+		lowsyslog("<DA>pc=%08x dfar=%08x dfsr=%08x lr=%08x r3=%08x sp=%08x "
+			  "cpsr=%08x r0=%08x r1=%08x r2=%08x r12=%08x\n",
+			  (unsigned)regs[REG_PC], (unsigned)dfar, (unsigned)dfsr,
+			  (unsigned)regs[REG_LR], (unsigned)regs[REG_R3],
+			  (unsigned)regs[REG_SP], (unsigned)regs[REG_CPSR],
+			  (unsigned)regs[REG_R0], (unsigned)regs[REG_R1],
+			  (unsigned)regs[REG_R2], (unsigned)regs[REG_R12]);
+		{
+			/* Peek at the top of the aborted context's stack: the first
+			 * words often reveal the wild-branch origin (saved LR chain
+			 * of the interrupted frame). */
+			FAR uint32_t *spv = (FAR uint32_t *)regs[REG_SP];
+			lowsyslog("<DA>stk=%08x: %08x %08x %08x %08x\n",
+				  (unsigned)(uintptr_t)spv,
+				  spv ? (unsigned)spv[0] : 0,
+				  spv ? (unsigned)spv[1] : 0,
+				  spv ? (unsigned)spv[2] : 0,
+				  spv ? (unsigned)spv[3] : 0);
+		}
 		_alert("Data abort. PC: %08" PRIx32 " DFAR: %08" PRIx32 " DFSR: %08"
 		       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
 	}
+
 
 	if (FSR_FAULT(dfsr) == FSR_FAULT_DEBUG) {
 		arm_dbgmonitor(0, (void *)dfar, regs);

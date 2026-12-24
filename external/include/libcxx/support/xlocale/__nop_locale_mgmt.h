@@ -28,6 +28,16 @@
 #ifndef _LIBCPP_SUPPORT_XLOCALE_NOP_LOCALE_MGMT_H
 #define _LIBCPP_SUPPORT_XLOCALE_NOP_LOCALE_MGMT_H
 
+/* NuttX 12.13.0 provides locale_t, the LC_*_MASK values and the
+ * newlocale()/duplocale()/freelocale()/uselocale() prototypes from
+ * <locale.h> itself, so the no-locale patch below is not needed (and
+ * would clash with those declarations).  (TD-BUILD-02)
+ */
+
+#ifdef __INCLUDE_LOCALE_H
+/* skip the whole fallback */
+#else
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -65,5 +75,7 @@ static inline locale_t uselocale(locale_t) {
 #ifdef __cplusplus
 } // extern "C"
 #endif
+
+#endif /* __INCLUDE_LOCALE_H */
 
 #endif // _LIBCPP_SUPPORT_XLOCALE_NOP_LOCALE_MGMT_H

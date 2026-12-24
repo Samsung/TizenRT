@@ -385,6 +385,15 @@ irqstate_t enter_critical_section_notrace(void) noinstrument_function;
 #  define enter_critical_section_notrace() up_irq_save()
 #endif
 
+/* TizenRT 4.0 exported irqsave()/irqrestore() (vendor drivers such as
+ * mipi_lcd still use them); NuttX 12.13 renamed them to up_irq_save() /
+ * up_irq_restore() (TD-BUILD-02). */
+
+#ifndef irqsave
+#  define irqsave() up_irq_save()
+#  define irqrestore(flags) up_irq_restore(flags)
+#endif
+
 /****************************************************************************
  * Name: leave_critical_section
  *

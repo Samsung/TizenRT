@@ -135,16 +135,19 @@
 
 #  define USR_HEAP (ARCH_DATA_RESERVE->ar_usrheap)
 
-#elif defined(CONFIG_BUILD_PROTECTED) && defined(__KERNEL__)
-/* In the protected mode, there are two heaps:  A kernel heap and a single
- * user heap.  Kernel code must obtain the address of the user heap data
- * structure from the userspace interface.
+#elif defined(CONFIG_BUILD_PROTECTED) && defined(__KERNEL__) && \
+     defined(CONFIG_NUTTX_USERSPACE) && (CONFIG_NUTTX_USERSPACE) != 0
+/* In the protected mode with a real userspace image (CONFIG_NUTTX_USERSPACE
+ * != 0), the user heap data structure is obtained from the userspace
+ * interface.
  */
 
 #  define USR_HEAP (*USERSPACE->us_data->us_heap)
 
 #else
-/* Otherwise, the user heap data structures are in common .bss */
+/* Otherwise — including the TizenRT binary-separation build, which has no
+ * userspace image at all (CONFIG_NUTTX_USERSPACE is 0, as in the legacy
+ * TizenRT) — the user heap data structures are in common .bss */
 
 #  define USR_HEAP g_mmheap
 #endif
@@ -263,8 +266,12 @@ extern unsigned long g_mm_seqno;
  * (with a reference in the userspace interface).
  */
 
-#if defined(CONFIG_BUILD_FLAT) || !defined(__KERNEL__)
-/* Otherwise, the user heap data structures are in common .bss */
+#if defined(CONFIG_BUILD_FLAT) || !defined(__KERNEL__) || \
+    (defined(CONFIG_BUILD_PROTECTED) && \
+     (!defined(CONFIG_NUTTX_USERSPACE) || (CONFIG_NUTTX_USERSPACE) == 0))
+/* Otherwise, the user heap data structures are in common .bss.  In the
+ * TizenRT binary-separation protected build (CONFIG_NUTTX_USERSPACE == 0)
+ * they live in kernel .bss as well, as in the legacy TizenRT. */
 
 EXTERN FAR struct mm_heap_s *g_mmheap;
 #endif
@@ -479,8 +486,19 @@ bool kmm_is_locked(void);
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 void heapinfo_set_pid(void *address, pid_t pid);
 #  define DEBUG_SET_PID(mem, pid) heapinfo_set_pid(mem, pid)
+/* TizenRT 4.0 macro; NuttX 12.13 dropped it but the vendor board code
+ * (rtl8730e os_dep, bluetooth osif) still uses it (TD-BUILD-02). */
+void heapinfo_set_caller_addr(void *address, void *caller_addr);
+#  define DEBUG_SET_CALLER_ADDR(mem) heapinfo_set_caller_addr(mem, __builtin_return_address(0))
+void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid);
+void heapinfo_dump_heap(FAR struct mm_heap_s *heap);
 #else
 #  define DEBUG_SET_PID(mem, pid)
+#  define DEBUG_SET_CALLER_ADDR(mem)
+#endif
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+FAR struct mm_heap_s *mm_get_app_heap_with_name(FAR char *app_name);
 #endif
 
 /* Functions contained in mm_memdump.c **************************************/

@@ -63,6 +63,9 @@
 
 #include <tinyara/arch.h>
 #include <tinyara/sched.h>
+#ifdef CONFIG_ARCH_USE_MMU
+#include <tinyara/mmu.h>
+#endif
 #if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_ARM_MPU)
 #include <tinyara/mpu.h>
 #endif
@@ -116,19 +119,30 @@ int task_terminate_unloaded(FAR struct tcb_s *tcb)
 			}
 		}
 #elif defined(CONFIG_ARCH_USE_MMU)
-		mmu_clear_app_pgtbl(tcb->app_id);
+		/* NuttX 12.13 dropped tcb->app_id; the binary index is kept in
+		 * the task group instead (TD-BUILD-02). */
+#ifdef HAVE_TASK_GROUP
+		if (tcb->group != NULL) {
+			mmu_clear_app_pgtbl(tcb->group->tg_binidx);
+		}
+#else
+		mmu_clear_app_pgtbl(0);
+#endif
 #endif
 	}
 #endif
 
 #if defined(CONFIG_SCHED_ATEXIT) || defined(CONFIG_SCHED_ONEXIT)
-	task_atexit(tcb);
-	task_onexit(tcb, EXIT_SUCCESS);
-#endif
+	/* NuttX 12.13: task_atexit()/task_onexit() were replaced by
+	 * nxtask_exithook(), which also performs group_leave() and
+	 * sig_cleanup().  It is invoked below, after the exit processing
+	 * flag is set (TD-BUILD-02). */
+#else
 #ifdef HAVE_TASK_GROUP
 	group_leave(tcb);
 #endif
 	sig_cleanup(tcb);
+#endif
 
 	saved_state = enter_critical_section();
 	dq_rem((FAR dq_entry_t *)tcb, (dq_queue_t *)g_tasklisttable[tcb->task_state].list);
@@ -150,9 +164,16 @@ int task_terminate_unloaded(FAR struct tcb_s *tcb)
 	 */
 	tcb->stack_alloc_ptr = NULL;
 
+#if defined(CONFIG_SCHED_ATEXIT) || defined(CONFIG_SCHED_ONEXIT)
+	/* Run the atexit/onexit handlers and clean up the group and the
+	 * signal queues (TD-BUILD-02). */
+
+	nxtask_exithook(tcb, EXIT_SUCCESS);
+#endif
+
 	sched_unlock();
 
 	/* Deallocate its TCB */
 
-	return sched_releasetcb(tcb, tcb->flags & TCB_FLAG_TTYPE_MASK);
+	return nxsched_release_tcb(tcb, tcb->flags & TCB_FLAG_TTYPE_MASK);
 }

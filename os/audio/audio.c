@@ -152,7 +152,7 @@ void audio_semtake(FAR struct audio_upperhalf_s *upper)
 		 * the wait was awakened by a signal.
 		 */
 
-		ASSERT(*get_errno_ptr() == EINTR);
+		ASSERT(errno == EINTR);
 	}
 }
 

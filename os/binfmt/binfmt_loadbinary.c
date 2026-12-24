@@ -35,7 +35,9 @@
 #include <tinyara/binary_manager.h>
 
 #ifdef CONFIG_SAVE_BIN_SECTION_ADDR
-#include "libelf/libelf.h"
+/* The old libelf/libelf.h only provided ELF section types that are now
+ * unused here; the needed g_bin_addr_list bookkeeping lives in this
+ * file and libxipelf (TD-BUILD-02). */
 #endif
 
 #include "binfmt.h"
@@ -45,10 +47,12 @@
 #ifdef CONFIG_BINFMT_ENABLE
 
 #include <tinyara/mm/mm.h>
+#include <tinyara/userspace.h>
 
 #ifdef CONFIG_SUPPORT_COMMON_BINARY
 struct binary_s *g_lib_binp;
 uint32_t *g_umm_app_id;
+FAR const struct userspace_s *g_lib_userspace;
 #endif
 
 /****************************************************************************
@@ -161,8 +165,10 @@ int load_binary(int binary_idx, FAR const char *filename, load_attr_t *load_attr
 			}
 		}
 
-		/* Load the module into memory */
-		ret = load_module(bin);
+		/* Load the module into memory (NuttX 12.13 load_module() takes
+		 * the filename and the export table explicitly; XIP binaries
+		 * are bound at build time and import nothing) (TD-BUILD-02). */
+		ret = load_module(bin, filename, NULL, 0);
 		if (ret < 0) {
 			errcode = ret;
 			berr("ERROR: Failed to load program '%s': %d\n", filename, errcode);
@@ -196,6 +202,43 @@ int load_binary(int binary_idx, FAR const char *filename, load_attr_t *load_attr
 	if (bin->islibrary) {
 		g_umm_app_id = (uint32_t *)(bin->sections[BIN_DATA] + 4);
 
+		/* Publish the userspace_s header of the common binary (located
+		 * right after the reserved LONG(0) word at the start of its
+		 * .text) so that the kernel can route new user tasks through
+		 * the user-side task_startup wrapper (see SYS_task_start in
+		 * arm_syscall.c). */
+
+		g_lib_userspace =
+		  (FAR const struct userspace_s *)(uintptr_t)(bin->sections[BIN_TEXT] + 4);
+
+		/* Initialize the common binary's own heap (TD-INIT-06).  The
+		 * common library never goes through exec_module(), so the heap
+		 * object must be placed at the start of the BIN_HEAP section
+		 * and its pointer stored in the first word of the binary's
+		 * .data (the .us_heap slot = the user libc's g_mmheap).
+		 * Without this the first user-mode malloc() dereferences a
+		 * NULL heap pointer. */
+
+		if (bin->sections[BIN_HEAP] != 0) {
+			struct mm_heap_config_s heapcfg;
+
+			memset(&heapcfg, 0, sizeof(heapcfg));
+			heapcfg.name  = BM_CMNLIB_NAME;
+			heapcfg.start =
+			  (FAR void *)(uintptr_t)bin->sections[BIN_HEAP];
+			heapcfg.size  = bin->sizes[BIN_HEAP];
+
+			bin->uheap = mm_initialize_heap(&heapcfg);
+			if (bin->uheap == NULL) {
+				berr("ERROR: Failed to init common heap\n");
+				errcode = -ENOMEM;
+				goto errout_with_bin;
+			}
+
+			*(FAR uint32_t *)(bin->sections[BIN_DATA]) =
+			  (uint32_t)(uintptr_t)bin->uheap;
+		}
+
 		/* Update binary table */
 		BIN_STATE(binary_idx) = BINARY_RUNNING;
 		BIN_LOADVER(binary_idx) = bin->bin_ver;
@@ -209,8 +252,9 @@ int load_binary(int binary_idx, FAR const char *filename, load_attr_t *load_attr
 	heap_table[binary_idx] = bin->sections[BIN_HEAP];
 #endif
 
-	/* Start the module */
-	pid = exec_module(bin);
+	/* Start the module (NuttX 12.13 exec_module() takes the start-up
+	 * arguments explicitly) (TD-BUILD-02). */
+	pid = exec_module(bin, filename, bin->argv, NULL, NULL, NULL, true);
 	if (pid < 0) {
 		errcode = pid;
 		berr("ERROR: Failed to execute program '%s': %d\n", filename, errcode);

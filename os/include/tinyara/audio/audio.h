@@ -470,9 +470,16 @@ struct ap_buffer_info_s {
 	apb_samp_t buffer_size;		/* Preferred size of the buffers */
 };
 
-/* This structure describes an Audio Pipeline Buffer */
+/* This structure describes an Audio Pipeline Buffer
+ *
+ * TizenRT NuttX 12.13 sync: the trailing name below was meant to be a
+ * typedef name ("packed_struct"); without the typedef keyword every
+ * translation unit including this header emitted a global variable
+ * definition, which the old toolchain tolerated but GCC 10 rejects
+ * (TD-BUILD-02).
+ */
 
-struct ap_buffer_s {
+typedef struct ap_buffer_s {
 	struct dq_entry_s dq_entry;	/* Double linked queue entry */
 	struct audio_info_s i;		/* The info for samples in this buffer */
 #ifdef CONFIG_AUDIO_MULTI_SESSION

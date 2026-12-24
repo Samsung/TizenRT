@@ -233,7 +233,7 @@ gpt_alloc_verify_entries(FAR struct partition_state_s *state,
 
 	/* Check the GUID Partition Table Entry Array CRC */
 
-	crc = crc32part((FAR const uint8_t *)pte, size, ~0l) ^ ~0l;
+	crc = crc32part((FAR const uint8_t *)pte, size, 0);
 	if (crc != le32toh(gpt->partition_entry_array_crc32)) {
 		ferr("GUID Partition Entry Array CRC check failed.\n");
 		fs_heap_free(pte);
@@ -280,7 +280,7 @@ static int gpt_header_is_valid(FAR struct partition_state_s *state,
 	origcrc = gpt->header_crc32;
 	gpt->header_crc32 = 0;
 	crc = crc32part((FAR const uint8_t *)gpt,
-	                le32toh(gpt->header_size), ~0l) ^ ~0l;
+	                le32toh(gpt->header_size), 0);
 	if (crc != le32toh(origcrc)) {
 		ferr("GUID Partition Table Header CRC is wrong: %" PRIx32
 		     " != %" PRIx32 "\n", crc, le32toh(origcrc));

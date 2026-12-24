@@ -166,6 +166,42 @@
 #define PR_SET_SECURITY_LEVEL   21
 #define PR_GET_SECURITY_LEVEL   22
 
+/* TizenRT memory leak checker prctl() command.
+ *
+ *  PR_MEM_LEAK_CHECKER
+ *    Ask the memory leak checker to dump the allocations tracked for the
+ *    pid passed as arg2.  The kernel-side handler is re-hooked together
+ *    with the debug feature itself (TD-KERNEL-05); the command number is
+ *    reserved here so the user-side tool builds.
+ */
+
+#define PR_MEM_LEAK_CHECKER 17
+
+/* TizenRT security level prctl() commands.
+ *
+ *  PR_SET_SECURITY_LEVEL
+ *    Re-read the security level that the user-side tool wrote to the
+ *    secure storage and apply it to the kernel variable.  The kernel-side
+ *    handler ships with the security feature itself; the numbers are
+ *    reserved here so the user-side tool builds (TD-BUILD-02).
+ *
+ *  PR_GET_SECURITY_LEVEL
+ *    Return the security level currently applied in the kernel.
+ */
+
+#define PR_SET_SECURITY_LEVEL   21
+#define PR_GET_SECURITY_LEVEL   22
+
+/* TizenRT stack monitor prctl() command.
+ *
+ *  PR_GET_STKLOG
+ *    Copy the stack information that the stack monitor saved for the
+ *    terminated threads into the struct stkmon_save_s array pointed to
+ *    by arg2.  Reserved here like the commands above (TD-BUILD-02).
+ */
+
+#define PR_GET_STKLOG           23
+
 /****************************************************************************
  * Public Type Definitions
  ****************************************************************************/

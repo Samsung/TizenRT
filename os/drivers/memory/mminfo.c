@@ -29,9 +29,6 @@
 #include <tinyara/fs/fs.h>
 #include <tinyara/fs/ioctl.h>
 
-#if defined(CONFIG_DEBUG_MM_HEAPINFO) && defined(CONFIG_MM_KERNEL_HEAP)
-extern struct mm_heap_s g_kmmheap[CONFIG_KMM_NHEAPS];
-#endif
 /****************************************************************************
  * Private Function Prototypes
  ****************************************************************************/
@@ -78,10 +75,6 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 	int ret = OK;
 	struct mallinfo mem;
 	struct mallinfo *retmem;
-#if defined(CONFIG_DEBUG_MM_HEAPINFO)
-	heapinfo_option_t *option;
-	struct mm_heap_s *heap = NULL;
-#endif
 
 	/* Handle built-in ioctl commands */
 
@@ -89,70 +82,35 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 	case MMINFOIOC_HEAP:
 		retmem = (struct mallinfo *)arg;
 #ifdef CONFIG_MM_KERNEL_HEAP
-#ifdef CONFIG_CAN_PASS_STRUCTS
 		mem = kmm_mallinfo();
 #else
-		(void)kmm_mallinfo(&mem);
-#endif
-#else
-#ifdef CONFIG_CAN_PASS_STRUCTS
 		mem = kumm_mallinfo();
-#else
-		(void)kumm_mallinfo(&mem);
-#endif
 #endif
 		*retmem = mem;
 		break;
-	case MMINFOIOC_PARSE:
-#if defined(CONFIG_DEBUG_MM_HEAPINFO)
-		option = (heapinfo_option_t *)arg;
-		switch (option->heap_type) {
-		case HEAPINFO_HEAP_TYPE_KERNEL:
-			heap = g_kmmheap;
-			break;
-#ifdef CONFIG_APP_BINARY_SEPARATION
-		case HEAPINFO_HEAP_TYPE_BINARY:
-			heap = mm_get_app_heap_with_name(option->app_name);
-			break;
-#endif
 
-		default:
-			break;
-		}
-		if (heap == NULL) {
-			ret = -EINVAL;
-			break;
-		}
-		if (option->mode == HEAPINFO_DUMP_HEAP) {
-			heapinfo_dump_heap(heap);
-			break;
-		}
-		if (option->mode == HEAPINFO_INIT_PEAK) {
-			heap->peak_alloc_size = 0;
-			break;
-		}
-#if CONFIG_KMM_NHEAPS > 1
-		if (option->heap_type == HEAPINFO_HEAP_TYPE_KERNEL) {
-			int heap_idx;
-			for (heap_idx = HEAP_START_IDX; heap_idx <= HEAP_END_IDX; heap_idx++) {
-				printf("\n [HEAP %d]\n", heap_idx);
-				heapinfo_parse_heap(&heap[heap_idx], option->mode, option->pid);
-			}
-		} else
-#endif
-		{
-			heapinfo_parse_heap(heap, option->mode, option->pid);
-		}
+	case MMINFOIOC_PARSE:
+		/* The heapinfo parse helpers (heapinfo_parse_heap(),
+		 * heapinfo_dump_heap() and friends) are not built in the
+		 * NuttX 12.13.0 based kernel; the heapinfo/debug memory
+		 * reporting is provided through procfs instead.
+		 */
+		ret = -ENOSYS;
 		break;
-#endif
+
 #ifdef CONFIG_APP_BINARY_SEPARATION
 	case MMINFOIOC_MNG_ALLOCFAIL:
-		/* There is a single heap for user. So start and end indexes of heap are always 0. */
-		mm_manage_alloc_fail(BASE_HEAP, 0, 0, ((struct mm_alloc_fail_s *)arg)->size, ((struct mm_alloc_fail_s *)arg)->align, USER_HEAP, ((struct mm_alloc_fail_s *)arg)->caller);
+		/* The kernel-side allocation-failure dump helper is not built
+		 * in the NuttX 12.13.0 based kernel.
+		 */
+		ret = -ENOSYS;
 		break;
 
 	case MMINFOIOC_GC:
-		sched_garbagecollection();
+		/* sched_garbagecollection() is not provided by the
+		 * NuttX 12.13.0 based kernel.
+		 */
+		ret = -ENOSYS;
 		break;
 #endif
 	default:

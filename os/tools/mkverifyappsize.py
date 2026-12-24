@@ -44,7 +44,7 @@ APP_SIZE_FILE = 'app_size_file'
 l2_pg_per_app = int(util.get_value_from_file(cfg_path, "CONFIG_NUM_L2_PER_APP=").replace('"','').replace('\n',''))
 l2_pg_need = 0
 os.system('size ' + file_path + ' > ' + APP_SIZE_FILE)
-app_data = open(APP_SIZE_FILE, 'rb')
+app_data = open(APP_SIZE_FILE, 'r')
 line1 = app_data.readline().split()
 line2 = app_data.readline().split()
 size = dict(zip(line1,line2))

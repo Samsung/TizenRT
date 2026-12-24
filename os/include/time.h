@@ -125,6 +125,17 @@
  * Public Types
  ****************************************************************************/
 
+/* struct timeval represents time as seconds plus microseconds.
+ * TizenRT NuttX 12.13 sync: the definition lives here (not in
+ * sys/time.h) so that <time.h> alone provides ::timeval for the
+ * C++ library headers (<ctime> uses ::timeval).
+ */
+
+struct timeval {
+	time_t tv_sec;                   /* Seconds */
+	long   tv_usec;                  /* Microseconds */
+};
+
 /* struct timespec is the standard representation of time as seconds and
  * nanoseconds.
  */

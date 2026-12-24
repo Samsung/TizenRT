@@ -45,6 +45,14 @@ CSRCS += kmm_initialize.c kmm_addregion.c kmm_malloc_size.c
 CSRCS += kmm_brkaddr.c kmm_calloc.c kmm_extend.c kmm_free.c kmm_mallinfo.c
 CSRCS += kmm_malloc.c kmm_memalign.c kmm_realloc.c kmm_zalloc.c kmm_heapmember.c
 CSRCS += kmm_memdump.c
+# TizenRT 4.0 kept kmm_getsize.c (kmm_get_heap_free_size /
+# kmm_get_largest_freenode_size, used by log_dump); NuttX 12.13 dropped
+# it from the list (TD-BUILD-02).
+CSRCS += kmm_getsize.c
+# TizenRT heap accounting / instrumentation compat (mm_get_heap_free_size,
+# mm_get_largest_freenode_size, heapinfo_*), see kmm_heapinfo_compat.c
+# (TD-BUILD-02).
+CSRCS += kmm_heapinfo_compat.c
 
 ifeq ($(CONFIG_DEBUG_MM),y)
 CSRCS += kmm_checkcorruption.c

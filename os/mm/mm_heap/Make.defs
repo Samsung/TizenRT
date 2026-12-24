@@ -45,6 +45,13 @@ CSRCS += mm_initialize.c mm_lock.c
 CSRCS += mm_malloc_size.c mm_shrinkchunk.c mm_brkaddr.c mm_calloc.c
 CSRCS += mm_extend.c mm_free.c mm_mallinfo.c mm_malloc.c mm_foreach.c
 CSRCS += mm_memalign.c mm_realloc.c mm_zalloc.c mm_heapmember.c mm_memdump.c
+ifeq ($(CONFIG_DEBUG_MM_HEAPINFO),y)
+# TizenRT heapinfo hooks used by the vendor board code (DEBUG_SET_PID /
+# DEBUG_SET_CALLER_ADDR); the legacy mm_heapinfo_utils.c depends on the
+# old allocnode layout, NuttX 12.13 with CONFIG_MM_BACKTRACE=-1 stores no
+# caller info in the nodes, so these degrade to no-ops (TD-BUILD-02).
+CSRCS += mm_heapinfo_compat.c
+endif
 
 ifeq ($(CONFIG_DEBUG_MM),y)
 CSRCS += mm_checkcorruption.c

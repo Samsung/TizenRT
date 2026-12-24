@@ -15,6 +15,9 @@
   ******************************************************************************
   */
 
+/* NuttX 12.13 sync: the legacy dbg() macro needs debug.h explicitly
+ * (TD-BUILD-02). */
+#include <debug.h>
 #include "objects.h"
 #include "ameba_soc.h"
 #include "wdt_api.h"

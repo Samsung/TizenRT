@@ -87,6 +87,11 @@ int get_security_level(void);
 #if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
 #define IS_SECURE_STATE() get_security_level()
 #else
+/* The macro below calls prctl(): make sure its declaration and the
+ * PR_GET_SECURITY_LEVEL command number are in scope for every user of
+ * this header.
+ */
+#include <sys/prctl.h>
 #define IS_SECURE_STATE() prctl(PR_GET_SECURITY_LEVEL)
 #endif
 

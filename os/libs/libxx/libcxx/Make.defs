@@ -39,10 +39,24 @@
 
 LIBCXX_VERSION=$(patsubst "%",%,$(CONFIG_LIBCXX_VERSION))
 
-# Download and unpack tarball if no git repo found
+LIBCXX_URL = https://github.com/llvm/llvm-project/releases/download/llvmorg-$(LIBCXX_VERSION)
+
+# Download and unpack tarball if no git repo found.
+# NOTE: do NOT use the TizenRT DOWNLOAD macro here: in this tree it invokes
+# build/configs/common_download.sh (the USB flashing script), so a clean
+# build would pop up the interactive port/partition menus and fail with
+# "Invalid input".  Fetch the tarball directly instead, via a temp file so a
+# failed transfer never leaves a truncated tarball behind.
 ifeq ($(wildcard libcxx/libcxx/.git),)
 libcxx-$(LIBCXX_VERSION).src.tar.xz:
-	$(call DOWNLOAD,https://github.com/llvm/llvm-project/releases/download/llvmorg-$(LIBCXX_VERSION),$@)
+	$(Q) echo "Downloading $@ from $(LIBCXX_URL)"
+	$(Q) { wget -O $@.tmp $(LIBCXX_URL)/$@ || curl -fsSL -o $@.tmp $(LIBCXX_URL)/$@; } || \
+		{ rm -f $@.tmp; \
+		  echo "ERROR: could not download $@."; \
+		  echo "Fetch it manually from:"; \
+		  echo "  $(LIBCXX_URL)/$@"; \
+		  echo "place it in this directory as $@, then re-run make."; false; }
+	$(Q) mv $@.tmp $@
 
 libcxx/libcxx: libcxx-$(LIBCXX_VERSION).src.tar.xz
 	$(Q) tar -xf $< \
@@ -54,6 +68,11 @@ libcxx/libcxx: libcxx-$(LIBCXX_VERSION).src.tar.xz
 	$(Q) patch -p0 < libcxx/0001-libcxx-fix-ld-errors.patch -d libcxx
 	$(Q) patch -p0 < libcxx/0001-Fix-build-error-about-__GLIBC__.patch -d libcxx
 	$(Q) patch -p0 < libcxx/0001-libc-Fix-failures-with-GCC-14-92663.patch -d libcxx
+	# tar restores the archived mtimes, which makes the unpacked directory
+	# look older than the tarball and re-runs this rule (and its patches)
+	# on every context pass; stamping the target keeps it built once.
+
+	$(Q) touch $@
 
 endif
 
@@ -66,7 +85,9 @@ context:: $(TOPDIR)/include/libcxx
 distclean::
 	$(Q) $(DIRUNLINK) $(TOPDIR)/include/libcxx
 ifeq ($(wildcard libcxx/libcxx/.git),)
-	$(Q) $(DELFILE) libcxx-$(LIBCXX_VERSION).src.tar.xz
+	# Keep the source tarball across distclean as an offline build cache:
+	# re-fetching it on every clean build makes distclean->build depend on
+	# network access to github.  Only the unpacked tree is removed.
 	$(call DELDIR, libcxx/libcxx)
 endif
 

@@ -70,6 +70,14 @@ ifeq ($(CONFIG_I2CMULTIPLEXER_TCA9548A),y)
 CSRCS += tca9548a.c
 endif
 
+# TizenRT 4.0 user-mode I2C device (i2c_uioregister, used by the board
+# boot code); NuttX 12.13 dropped it from the list (TD-BUILD-02).
+ifneq ($(CONFIG_NFILE_DESCRIPTORS),0)
+ifeq ($(CONFIG_I2C_USERIO),y)
+CSRCS += i2c_uio.c
+endif
+endif
+
 # Include I2C device driver build support
 
 DEPPATH += --dep-path i2c

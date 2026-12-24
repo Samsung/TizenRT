@@ -242,21 +242,9 @@ static int amebasmart_i2c_isr(int irq, void *context, FAR void *arg);
 
 int amebasmart_i2c_init(FAR struct amebasmart_i2c_priv_s *priv);
 int amebasmart_i2c_deinit(FAR struct amebasmart_i2c_priv_s *priv);
-#ifdef CONFIG_I2C_TRANSFER
-static int amebasmart_i2c_transfer(FAR struct i2c_dev_s *dev, FAR struct i2c_msg_s *msgs, int count);
-#endif
-#ifdef CONFIG_I2C_RESET
-static int amebasmart_i2c_reset(FAR struct i2c_master_s *dev);
-#endif
 
-static int amebasmart_i2c_process(FAR struct i2c_dev_s *dev, FAR struct i2c_msg_s *msgs, int count);
-static uint32_t amebasmart_i2c_setfrequency(FAR struct i2c_dev_s *dev, uint32_t frequency);
-static int amebasmart_i2c_setaddress(FAR struct i2c_dev_s *dev, int addr, int nbits);
-static int amebasmart_i2c_write(FAR struct i2c_dev_s *dev, const uint8_t *buffer, int buflen);
-static int amebasmart_i2c_read(FAR struct i2c_dev_s *dev, uint8_t *buffer, int buflen);
-#ifdef CONFIG_I2C_WRITEREAD
-static int amebasmart_i2c_writeread(FAR struct i2c_dev_s *dev, const uint8_t *wbuffer, int wbuflen, uint8_t *buffer, int buflen);
-#endif
+static int amebasmart_i2c_process(FAR struct i2c_master_s *dev, FAR struct i2c_msg_s *msgs, int count);
+static int amebasmart_i2c_ops_transfer(FAR struct i2c_master_s *dev, FAR struct i2c_msg_s *msgs, int count);
 
 /************************************************************************************
  * Private Data
@@ -280,20 +268,7 @@ static const char *g_trace_names[] = {
 /* I2C interface */
 
 static const struct i2c_ops_s amebasmart_i2c_ops = {
-	.setfrequency = amebasmart_i2c_setfrequency,
-	.setaddress = amebasmart_i2c_setaddress,
-	.write = amebasmart_i2c_write,
-	.read = amebasmart_i2c_read,
-#ifdef CONFIG_I2C_WRITEREAD
-	.writeread = amebasmart_i2c_writeread,
-#endif
-#ifdef CONFIG_I2C_TRANSFER
-	.transfer = amebasmart_i2c_transfer,
-#endif
-#ifdef CONFIG_I2C_SLAVE
-	.setownaddress = amebasmart_i2c_setaddress, //amebasmart_i2c_setownaddress,
-	.registercallback = amebasmart_i2c_registercallback
-#endif
+	.transfer = amebasmart_i2c_ops_transfer,
 };
 
 /* I2C device structures */
@@ -976,7 +951,7 @@ int amebasmart_i2c_deinit(FAR struct amebasmart_i2c_priv_s *priv)
  *   Set the I2C frequency
  *
  ************************************************************************************/
-static uint32_t amebasmart_i2c_setfrequency(FAR struct i2c_dev_s *dev, uint32_t frequency)
+static uint32_t amebasmart_i2c_setfrequency(FAR struct i2c_master_s *dev, uint32_t frequency)
 {
 	FAR struct amebasmart_i2c_priv_s *priv = (struct amebasmart_i2c_priv_s *)dev;
 
@@ -997,7 +972,7 @@ static uint32_t amebasmart_i2c_setfrequency(FAR struct i2c_dev_s *dev, uint32_t 
  *
  ************************************************************************************/
 
-static int amebasmart_i2c_setaddress(FAR struct i2c_dev_s *dev, int addr, int nbits)
+static int amebasmart_i2c_setaddress(FAR struct i2c_master_s *dev, int addr, int nbits)
 {
 	FAR struct amebasmart_i2c_priv_s *priv = (struct amebasmart_i2c_priv_s *)dev;
 
@@ -1022,7 +997,7 @@ static int amebasmart_i2c_setaddress(FAR struct i2c_dev_s *dev, int addr, int nb
  *
  ************************************************************************************/
 
-static int amebasmart_i2c_process(FAR struct i2c_dev_s *dev, FAR struct i2c_msg_s *msgs, int count)
+static int amebasmart_i2c_process(FAR struct i2c_master_s *dev, FAR struct i2c_msg_s *msgs, int count)
 {
 	FAR struct amebasmart_i2c_priv_s *priv = (struct amebasmart_i2c_priv_s *)dev;
 
@@ -1052,7 +1027,7 @@ static int amebasmart_i2c_process(FAR struct i2c_dev_s *dev, FAR struct i2c_msg_
  *
  ************************************************************************************/
 
-static int amebasmart_i2c_write(FAR struct i2c_dev_s *dev, const uint8_t *buffer, int buflen)
+static int amebasmart_i2c_write(FAR struct i2c_master_s *dev, const uint8_t *buffer, int buflen)
 {
 	FAR struct amebasmart_i2c_priv_s *priv = (struct amebasmart_i2c_priv_s *)dev;
 
@@ -1076,7 +1051,7 @@ static int amebasmart_i2c_write(FAR struct i2c_dev_s *dev, const uint8_t *buffer
  *
  ************************************************************************************/
 
-static int amebasmart_i2c_read(FAR struct i2c_dev_s *dev, uint8_t *buffer, int buflen)
+static int amebasmart_i2c_read(FAR struct i2c_master_s *dev, uint8_t *buffer, int buflen)
 {
         FAR struct amebasmart_i2c_priv_s *priv = (struct amebasmart_i2c_priv_s *)dev;
 
@@ -1101,7 +1076,7 @@ static int amebasmart_i2c_read(FAR struct i2c_dev_s *dev, uint8_t *buffer, int b
  ************************************************************************************/
 
 #ifdef CONFIG_I2C_WRITEREAD
-static int amebasmart_i2c_writeread(FAR struct i2c_dev_s *dev, const uint8_t *wbuffer, int wbuflen, uint8_t *buffer, int buflen)
+static int amebasmart_i2c_writeread(FAR struct i2c_master_s *dev, const uint8_t *wbuffer, int wbuflen, uint8_t *buffer, int buflen)
 {
 	FAR struct amebasmart_i2c_priv_s *priv = (struct amebasmart_i2c_priv_s *)dev;
 
@@ -1126,24 +1101,31 @@ static int amebasmart_i2c_writeread(FAR struct i2c_dev_s *dev, const uint8_t *wb
 }
 #endif
 
-#ifdef CONFIG_I2C_TRANSFER
 /************************************************************************************
- * Name: amebasmart_i2c_transfer
+ * Name: amebasmart_i2c_ops_transfer
  *
  * Description:
- *   Generic I2C transfer function
+ *   Generic I2C transfer function (i2c_ops_s entry point)
  *
  ************************************************************************************/
 
-static int amebasmart_i2c_transfer(FAR struct i2c_dev_s *dev, FAR struct i2c_msg_s *msgs, int count)
+static int amebasmart_i2c_ops_transfer(FAR struct i2c_master_s *dev, FAR struct i2c_msg_s *msgs, int count)
 {
 	FAR struct amebasmart_i2c_priv_s *priv = (struct amebasmart_i2c_priv_s *)dev;
 
 	amebasmart_i2c_sem_wait(priv);
 
+	/* Apply the frequency of the first message if the upper half provided
+	 * one (the unified transfer API carries it per message).
+	 */
+
+	if (count > 0 && msgs[0].frequency != 0 && msgs[0].frequency != priv->frequency) {
+		priv->frequency = msgs[0].frequency;
+		i2c_frequency(priv->i2c_object, priv->frequency);
+	}
+
 	return amebasmart_i2c_process(dev, msgs, count);
 }
-#endif
 
 /************************************************************************************
  * Public Functions
