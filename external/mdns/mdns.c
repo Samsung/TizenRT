@@ -242,65 +242,64 @@ static uint8_t *copy_label(uint8_t *pkt_buf, size_t pkt_len, size_t off)
 	return dup_label(pkt_buf + off);
 }
 
+// walks the name at off, following compression pointers. Copies the labels to
+// out if it is not NULL. Returns the uncompressed length without the root
+// label, or -1 if the name is malformed.
+static int walk_name(const uint8_t *pkt_buf, size_t pkt_len, size_t off, char *out)
+{
+	size_t len = 0;
+	uint16_t cycle = 0;
+
+	while (off < pkt_len && pkt_buf[off]) {
+		size_t llen = pkt_buf[off];
+
+		if (cycle++ >= DETECT_CYCLE) {
+			DEBUG_PRINTF("malformed packet: DoS (loop in compressed labels)\n");
+			return -1;
+		}
+
+		if ((llen & 0xC0) == 0xC0) {
+			if (off + 1 >= pkt_len) {
+				return -1;
+			}
+			off = ((llen & 0x3F) << 8) | pkt_buf[off + 1];
+			continue;
+		}
+
+		// 0x40 and 0x80 are reserved, and a name is at most 255 bytes
+		llen++;
+		if (llen > 64 || off + llen > pkt_len || len + llen > 254) {
+			DEBUG_PRINTF("malformed packet: invalid label\n");
+			return -1;
+		}
+		if (out) {
+			memcpy(out + len, pkt_buf + off, llen);
+		}
+		len += llen;
+		off += llen;
+	}
+
+	// the name must end with the root label inside the packet
+	return off < pkt_len ? (int)len : -1;
+}
+
 // uncompresses a name
 // free() after use
 static uint8_t *uncompress_nlabel(uint8_t *pkt_buf, size_t pkt_len, size_t off)
 {
-	uint8_t *p;
-	uint8_t *e = pkt_buf + pkt_len;
-	size_t len = 0;
-	char *str, *sp;
-	uint16_t cycle = 0;
-	if (off >= pkt_len) {
+	char *str;
+	int len = walk_name(pkt_buf, pkt_len, off, NULL);
+
+	if (len < 0) {
 		return NULL;
 	}
-	// calculate length of uncompressed label
-	for (p = pkt_buf + off; p + 1 < e && *p; p++) {
-		size_t llen = 0;
-		if (cycle++ >= DETECT_CYCLE) {
-			DEBUG_PRINTF("malformed packet: DoS (loop in compressed labels)\n");
-			return NULL;
-		}
 
-		if ((*p & 0xC0) == 0xC0) {
-			uint8_t *p2 = pkt_buf + (((p[0] & ~0xC0) << 8) | p[1]);
-			if (p2 >= pkt_buf + pkt_len) {
-				DEBUG_PRINTF("malformed packet: heap-buffer-overflow (p2 >= pkt_buf+pkt_len)\n");
-				return NULL;
-			}
-			llen = *p2 + 1;
-			p = p2 + llen - 1;
-		} else {
-			llen = *p + 1;
-			p += llen - 1;
-			if (p + llen > pkt_buf + pkt_len) {
-				DEBUG_PRINTF("malformed packet: heap-buffer-overflow (p + llen > pkt_buf + pkt_len)\n");
-				return NULL;
-			}
-		}
-		len += llen;
-	}
-
-	str = sp = MDNS_MALLOC(len + 1);
+	str = MDNS_MALLOC(len + 1);
 	if (str == NULL) {
 		return NULL;
 	}
-	// FIXME: must merge this with above code
-	for (p = pkt_buf + off; p + 1 < e && *p; p++) {
-		size_t llen = 0;
-		if ((*p & 0xC0) == 0xC0) {
-			uint8_t *p2 = pkt_buf + (((p[0] & ~0xC0) << 8) | p[1]);
-			llen = *p2 + 1;
-			strncpy(sp, (char *)p2, llen);
-			p = p2 + llen - 1;
-		} else {
-			llen = *p + 1;
-			strncpy(sp, (char *)p, llen);
-			p += llen - 1;
-		}
-		sp += llen;
-	}
-	*sp = '\0';
+	walk_name(pkt_buf, pkt_len, off, str);
+	str[len] = '\0';
 
 	return (uint8_t *)str;
 }
