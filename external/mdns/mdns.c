@@ -950,6 +950,11 @@ static size_t mdns_parse_rr(uint8_t *pkt_buf, size_t pkt_len, size_t off, struct
 		break;
 
 	case RR_SRV:
+		if (rr_data_len < 3 * sizeof(uint16_t)) {
+			DEBUG_PRINTF("invalid rr_data_len=%lu for SRV record\n", rr_data_len);
+			parse_error = 1;
+			break;
+		}
 		rr->data.SRV.priority = mdns_read_u16(p);
 		p += sizeof(uint16_t);
 
