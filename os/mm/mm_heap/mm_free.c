@@ -58,6 +58,7 @@
 
 #include <assert.h>
 #include <debug.h>
+#include <string.h>
 #include <unistd.h>
 
 #include <tinyara/mm/mm.h>
@@ -270,3 +271,16 @@ void mm_free(FAR struct mm_heap_s *heap, FAR void *mem)
 {
 	mm_free_internal(heap, mem, __builtin_return_address(0), getpid());
 }
+
+/* Queue a block without taking the heap semaphore during task exit or IRQ. */
+
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem)
+{
+#ifdef CONFIG_DEBUG_MM_FREEINFO
+	mm_add_delaylist(heap, mem, __builtin_return_address(0), getpid());
+#else
+	mm_add_delaylist(heap, mem);
+#endif
+}
+#endif

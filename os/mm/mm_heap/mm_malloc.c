@@ -88,9 +88,9 @@
  ****************************************************************************/
 
 /****************************************************************************
- * Private Functions
+ * Public Functions
  ****************************************************************************/
-static void mm_free_delaylist(FAR struct mm_heap_s *heap)
+void mm_free_delaylist(FAR struct mm_heap_s *heap)
 {
 #if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
 	FAR struct mm_delaynode_s *tmp;
@@ -129,10 +129,6 @@ static void mm_free_delaylist(FAR struct mm_heap_s *heap)
 }
 
 /****************************************************************************
- * Public Functions
- ****************************************************************************/
-
-/****************************************************************************
  * Name: mm_malloc
  *
  * Description:
@@ -148,10 +144,6 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size, mmaddress_t caller_
 	FAR struct mm_freenode_s *node;
 	void *ret = NULL;
 	int ndx;
-	bool gc_done = false;
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-	size_t gc_before_size;
-#endif
 
 	/* Free the delay list first */
 	mm_free_delaylist(heap);
@@ -171,7 +163,6 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size, mmaddress_t caller_
 
 	size = MM_ALIGN_UP(size + SIZEOF_MM_ALLOCNODE);
 
-retry_after_gc:
 	/* We need to hold the MM semaphore while we muck with the nodelist. */
 
 	mm_takesemaphore(heap);
@@ -296,21 +287,6 @@ retry_after_gc:
 	}
 
 	mm_givesemaphore(heap);
-
-	if (!ret && gc_done == false) {
-		mdbg("Allocation failed!!! We dont have enough memory. Try to free dead task stack areas\n");
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-		gc_before_size = heap->total_alloc_size;
-#endif
-		sched_garbagecollection();
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-		if (gc_before_size > heap->total_alloc_size) {
-			mdbg("GC freed %u bytes\n", gc_before_size - heap->total_alloc_size);
-		}
-#endif
-		gc_done = true;
-		goto retry_after_gc;
-	}
 
 	/* If CONFIG_DEBUG_MM is defined, then output the result of the allocation
 	 * to the SYSLOG.

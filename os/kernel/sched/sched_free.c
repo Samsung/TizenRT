@@ -56,12 +56,10 @@
 
 #include <tinyara/config.h>
 
-#include <queue.h>
 #include <assert.h>
 
 #include <tinyara/kmalloc.h>
 #include <tinyara/arch.h>
-#include <tinyara/wqueue.h>
 #include "sched/sched.h"
 
 /************************************************************************
@@ -99,83 +97,46 @@
  *
  ************************************************************************/
 
+static void sched_free(FAR void *address)
+{
+	FAR struct mm_heap_s *heap;
+	FAR struct tcb_s *rtcb;
+
+	if (!address) {
+		return;
+	}
+
+	heap = mm_get_heap(address);
+	if (!heap) {
+		return;
+	}
+
+	/* The ready list can name the next task while task_exit() runs. */
+
+	rtcb = this_task();
+	if (up_interrupt_context() ||
+		(rtcb && rtcb->task_state != TSTATE_TASK_RUNNING) ||
+		mm_trysemaphore(heap) != 0) {
+		mm_delayfree(heap, address);
+	} else {
+		mm_free(heap, address);
+		mm_givesemaphore(heap);
+	}
+}
+
 void sched_ufree(FAR void *address)
 {
-	irqstate_t flags;
-
-	/* Check if this is an attempt to deallocate memory from an exception
-	 * handler.  If this function is called from the IDLE task, then we
-	 * must have exclusive access to the memory manager to do this.
-	 */
-
-	if (up_interrupt_context() || kumm_trysemaphore(address) != 0) {
-		/* Yes.. Make sure that this is not a attempt to free kernel memory
-		 * using the user deallocator.
-		 */
-
-		flags = enter_critical_section();
 #if (defined(CONFIG_BUILD_PROTECTED) || defined(CONFIG_BUILD_KERNEL)) && \
 	 defined(CONFIG_MM_KERNEL_HEAP)
-		DEBUGASSERT(!kmm_heapmember(address));
+	DEBUGASSERT(!address || !kmm_heapmember(address));
 #endif
-
-		/* Delay the deallocation until a more appropriate time. */
-
-		sq_addlast((FAR sq_entry_t *)address, (sq_queue_t *)&g_delayed_kufree);
-
-		/* Signal the worker thread that is has some clean up to do */
-
-#ifdef CONFIG_SCHED_WORKQUEUE
-		work_signal(LPWORK);
-#endif
-		leave_critical_section(flags);
-	} else {
-		/* No.. just deallocate the memory now. */
-
-		kumm_free(address);
-		kumm_givesemaphore(address);
-	}
+	sched_free(address);
 }
 
 #if (defined(CONFIG_BUILD_PROTECTED) || defined(CONFIG_BUILD_KERNEL)) && \
 	 defined(CONFIG_MM_KERNEL_HEAP)
 void sched_kfree(FAR void *address)
 {
-	irqstate_t flags;
-
-	if (!kmm_heapmember(address)) {
-		sched_ufree(address);
-		return;
-	}
-
-	/* Check if this is an attempt to deallocate memory from an exception
-	 * handler.  If this function is called from the IDLE task, then we
-	 * must have exclusive access to the memory manager to do this.
-	 */
-
-	if (up_interrupt_context() || kmm_trysemaphore(address) != 0) {
-		/* Yes.. Make sure that this is not a attempt to free user memory
-		 * using the kernel deallocator.
-		 */
-
-		flags = enter_critical_section();
-		DEBUGASSERT(kmm_heapmember(address));
-
-		/* Delay the deallocation until a more appropriate time. */
-
-		sq_addlast((FAR sq_entry_t *)address, (sq_queue_t *)&g_delayed_kfree);
-
-		/* Signal the worker thread that is has some clean up to do */
-
-#ifdef CONFIG_SCHED_WORKQUEUE
-		work_signal(LPWORK);
-#endif
-		leave_critical_section(flags);
-	} else {
-		/* No.. just deallocate the memory now. */
-
-		kmm_free(address);
-		kmm_givesemaphore(address);
-	}
+	sched_free(address);
 }
 #endif
