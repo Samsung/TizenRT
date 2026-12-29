@@ -102,6 +102,11 @@ int fstat(int fd, FAR struct stat *buf)
 		return ERROR;
 	}
 
+	if (buf == NULL) {
+		set_errno(EFAULT);
+		return ERROR;
+	}
+
 	/* The descriptor is in a valid range for a file descriptor... do the
 	 * fstat.  First, get the file structure.  Note that on failure,
 	 * fs_getfilep() will set the errno variable.

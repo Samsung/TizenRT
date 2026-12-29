@@ -255,6 +255,10 @@ static int romfs_followhardlinks(struct romfs_mountpt_s *rm, uint32_t offset, ui
 			return ndx;
 		}
 
+		if (!rm->rm_xipbase && (uint32_t)ndx + ROMFS_FHDR_NAME > rm->rm_hwsectorsize) {
+			return -EIO;
+		}
+
 		/* Check if this is a hard link */
 
 		next = romfs_devread32(rm, ndx + ROMFS_FHDR_NEXT);

@@ -432,6 +432,11 @@ FAR struct mtd_dev_s *rammtd_initialize(FAR uint8_t *start, size_t size)
 	FAR struct ram_dev_s *priv;
 	size_t nblocks;
 
+	if (!start) {
+		fdbg("Invalid RAM MTD buffer\n");
+		return NULL;
+	}
+
 	/* Force the size to be an even number of the erase block size */
 
 	nblocks = size / CONFIG_RAMMTD_ERASESIZE;

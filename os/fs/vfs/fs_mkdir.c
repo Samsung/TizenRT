@@ -123,6 +123,11 @@ int mkdir(const char *pathname, mode_t mode)
 	struct stat st;
 #endif
 
+	if (pathname == NULL) {
+		errcode = EFAULT;
+		goto errout;
+	}
+
 	/* Find the inode that includes this path */
 
 	inode = inode_find(pathname, &relpath);

@@ -530,12 +530,16 @@ static const struct block_operations g_bops = {
  ****************************************************************************/
 
 #ifdef CONFIG_DEBUG_FS
-static int smart_dumpsector(FAR struct smart_struct_s *dev, uint16_t sector, uint8_t command)
+static int smart_dumpsector(FAR struct smart_struct_s *dev, uint32_t sector, uint8_t command)
 {
 	/* TODO this function can be moved to procfs to get sector data...*/
 	int ret = OK;
 	uint16_t lsector;
 	uint16_t psector;
+
+	if (sector >= dev->totalsectors) {
+		return -EINVAL;
+	}
 
 	if (command == SMART_DEBUG_CMD_DUMP_LSECTOR) {
 		lsector = sector;
@@ -4747,7 +4751,11 @@ static inline int smart_freesector(FAR struct smart_struct_s *dev, unsigned long
 
 	/* Check if the logical sector is within bounds. */
 
-	if ((logicalsector > 2) && (logicalsector < dev->totalsectors)) {
+	if (logicalsector >= dev->totalsectors) {
+		return -EINVAL;
+	}
+
+	if (logicalsector > 2) {
 		/* Validate the sector is actually allocated. */
 
 #ifndef CONFIG_MTD_SMART_MINIMIZE_RAM
@@ -5071,7 +5079,7 @@ static int smart_ioctl(FAR struct inode *inode, int cmd, unsigned long arg)
 #ifdef CONFIG_DEBUG_FS
 		case SMART_DEBUG_CMD_DUMP_LSECTOR:
 		case SMART_DEBUG_CMD_DUMP_PSECTOR:
-			ret = smart_dumpsector(dev, (uint16_t)debug_data->debugdata, debug_data->debugcmd);
+			ret = smart_dumpsector(dev, debug_data->debugdata, debug_data->debugcmd);
 			goto ok_out;
 #endif
 		}
@@ -5927,8 +5935,10 @@ static int smart_journal_recovery(FAR struct smart_struct_s *dev, journal_log_t 
 		}
 		
 #ifdef CONFIG_MTD_SMART_WEAR_LEVEL
-		/* Update the new wear level count. */
-		smart_set_wear_level(dev, psector, smart_get_wear_level(dev, psector) + 1);
+		/* Only data blocks have entries in wearstatus. */
+		if (psector < dev->neraseblocks) {
+			smart_set_wear_level(dev, psector, smart_get_wear_level(dev, psector) + 1);
+		}
 #endif
 
 #ifdef CONFIG_MTD_SMART_SECTOR_ERASE_DEBUG

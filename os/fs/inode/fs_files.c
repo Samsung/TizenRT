@@ -241,8 +241,8 @@ void files_releaselist(FAR struct filelist *list)
  *
  * Description:
  *   Equivalent to the non-standard fs_dupfd() function except that it
- *   accepts a struct file instance instead of a file descriptor.  Currently
- *   used only by file_vfcntl();
+ *   accepts a struct file instance instead of a file descriptor. Returns a
+ *   file descriptor on success or a negated errno value on failure.
  *
  ****************************************************************************/
 
@@ -254,8 +254,7 @@ int file_dup(FAR struct file *filep, int minfd)
 
 	/* Verify that fd is a valid, open file descriptor */
 	if (!filep || !filep->f_inode) {
-		set_errno(EBADF);
-		return ERROR;
+		return -EBADF;
 	}
 
 	/* Increment the reference count on the contained inode */
@@ -266,6 +265,7 @@ int file_dup(FAR struct file *filep, int minfd)
 
 	fd2 = files_allocate(filep->f_inode, filep->f_oflags, filep->f_pos, minfd);
 	if (fd2 < 0) {
+		ret = fd2;
 		goto errout_with_inode;
 	}
 
@@ -299,8 +299,7 @@ errout_with_fd:
 
 errout_with_inode:
 	inode_release(filep->f_inode);
-	set_errno(EMFILE);
-	return ERROR;
+	return ret;
 }
 
 /****************************************************************************
@@ -406,7 +405,7 @@ errout:
  *
  * Description:
  *   Allocate a struct files instance and associate it with an inode instance.
- *   Returns the file descriptor == index into the files array.
+ *   Returns the file descriptor on success or a negated errno value on failure.
  *
  ****************************************************************************/
 
@@ -414,6 +413,10 @@ int files_allocate(FAR struct inode *inode, int oflags, off_t pos, int minfd)
 {
 	FAR struct filelist *list;
 	int i;
+
+	if (minfd < 0 || minfd >= CONFIG_NFILE_DESCRIPTORS) {
+		return -EINVAL;
+	}
 
 	list = sched_getfiles();
 	DEBUGASSERT(list);
@@ -431,7 +434,7 @@ int files_allocate(FAR struct inode *inode, int oflags, off_t pos, int minfd)
 	}
 
 	_files_semgive(list);
-	return ERROR;
+	return -EMFILE;
 }
 
 /****************************************************************************

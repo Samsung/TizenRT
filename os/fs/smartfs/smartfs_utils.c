@@ -2446,7 +2446,7 @@ int smartfs_scan_entry(struct smartfs_mountpt_s *fs, char *map, struct sector_re
 			if (type == SMARTFS_SECTOR_TYPE_DIR) {
 				offset = sizeof(struct smartfs_chain_header_s);
 				/* Test if this entry is valid and active */
-				while (offset < readwrite.count) {
+				while (offset + entrysize <= readwrite.count) {
 					entry = (struct smartfs_entry_header_s *)&fs->fs_rwbuffer[offset];
 					if (!(ENTRY_VALID(entry))) {
 						/* This entry isn't valid, skip it */

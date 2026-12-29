@@ -44,6 +44,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sched.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include <tinyara/fs/dirent.h>
@@ -323,7 +324,7 @@ static int littlefs_close(FAR struct file *filep)
 	FAR struct littlefs_mountpt_s *fs;
 	FAR struct littlefs_file_s *priv;
 	FAR struct inode *inode;
-	int ret;
+	bool last_close;
 
 	/* Recover our private data from the struct file instance */
 	priv = filep->f_priv;
@@ -334,12 +335,13 @@ static int littlefs_close(FAR struct file *filep)
 
 	littlefs_semtake(fs);
 
-	if (--priv->refs <= 0) {
+	last_close = (--priv->refs <= 0);
+	if (last_close) {
 		lfs_file_close(&fs->lfs, &priv->file);
 	}
 
 	littlefs_semgive(fs);
-	if (priv->refs <= 0) {
+	if (last_close) {
 		kmm_free(priv);
 	}
 

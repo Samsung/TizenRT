@@ -90,7 +90,10 @@ int fstatfs(int fd, FAR struct statfs *buf)
 	FAR struct inode *inode;
 	int ret;
 
-	DEBUGASSERT(buf != NULL);
+	if (buf == NULL) {
+		ret = -EFAULT;
+		goto errout;
+	}
 
 	/* The descriptor is in a valid range to file descriptor... do the
 	 * read.  First, get the file structure.  Note that on failure,
