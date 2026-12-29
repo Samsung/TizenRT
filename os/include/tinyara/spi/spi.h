@@ -571,6 +571,11 @@ struct spi_io_config {
 	enum spi_mode_e mode;    /* SPI mode */
 };
 
+struct spi_io_msg {
+    unsigned char *rxbuf;
+    unsigned char *txbuf;
+    unsigned int length;
+};
 /* The SPI vtable */
 
 struct spi_dev_s;
