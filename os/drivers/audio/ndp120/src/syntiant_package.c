@@ -208,6 +208,12 @@ syntiant_pkg_parse_checksum_value(syntiant_pkg_parser_state_t *pstate){
     int s = SYNTIANT_PACKAGE_ERROR_NONE;
     unsigned int byte_read = 0;
 
+    /* The expected CRC storage is exactly CRC_SIZE bytes. */
+    if (pstate->mode == PACKAGE_MODE_VALUE_START &&
+        *(uint32_t *)pstate->length != CRC_SIZE) {
+        return SYNTIANT_PACKAGE_ERROR_CHECKSUM;
+    }
+
     byte_read = syntiant_pkg_read_chunk_data
         (pstate, pstate->exp_crc, *((uint32_t *) pstate->length), 0, 0, 1);
     pstate->partially_read_length += byte_read;
@@ -511,6 +517,22 @@ syntiant_pkg_parse_stored_params(syntiant_pkg_parser_state_t *pstate,
         case TAG_PACKAGE_BINARY_INTERFACE_VERSION:
             if (*(uint32_t*) pstate->length != sizeof(pstate->package_pbi_version)){
                 s = SYNTIANT_PACKAGE_ERROR_PBI_VERSION;
+                goto error;
+            }
+            break;
+        case TAG_NN_VERSION_STRING_V1:
+            /* Reserve a byte for the version string terminator. */
+            if (*(uint32_t *)pstate->length >=
+                sizeof(pstate->data.params_version)) {
+                s = SYNTIANT_PACKAGE_ERROR_NN_VERSION_STRING;
+                goto error;
+            }
+            break;
+        case TAG_PACKAGERLIB_VERSION_STRING:
+            /* Bound the entire TLV before any incremental copy. */
+            if (*(uint32_t *)pstate->length >
+                sizeof(pstate->data.pkger_version)) {
+                s = SYNTIANT_PACKAGE_ERROR_UNKNOWN_TLV;
                 goto error;
             }
             break;

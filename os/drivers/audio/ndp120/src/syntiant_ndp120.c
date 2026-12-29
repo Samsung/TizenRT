@@ -357,10 +357,15 @@ syntiant_ndp120_pkg_parse_softmax(syntiant_pkg_parser_state_t *pstate)
     unsigned int byte_read = 0;
 
     if (pstate->mode == PACKAGE_MODE_VALUE_START) {
-        /* sanity checks on the TLV */
+        /* Reject lengths that do not match the softmax field. */
+        if (*(uint32_t *)pstate->length != sizeof(pstate->data.softmax)) {
+            return SYNTIANT_PACKAGE_ERROR_UNKNOWN_TLV;
+        }
     }
 
-    memset(&pstate->data.softmax, 0, sizeof(pstate->data.softmax));
+    if (pstate->mode == PACKAGE_MODE_VALUE_START) {
+        memset(&pstate->data.softmax, 0, sizeof(pstate->data.softmax));
+    }
     byte_read = syntiant_pkg_read_chunk_data(pstate,
             (uint8_t*)&pstate->data.softmax, *(uint32_t *)pstate->length, 0, 1, 1);
     pstate->partially_read_length += byte_read;
@@ -376,10 +381,15 @@ syntiant_ndp120_pkg_parse_auto_clear_interrupt(
     unsigned int byte_read = 0;
 
     if (pstate->mode == PACKAGE_MODE_VALUE_START) {
-        /* sanity checks on the TLV */
+        /* Reject lengths that do not match the interrupt field. */
+        if (*(uint32_t *)pstate->length != sizeof(pstate->data.auto_clear)) {
+            return SYNTIANT_PACKAGE_ERROR_UNKNOWN_TLV;
+        }
     }
 
-    memset(&pstate->data.softmax, 0, sizeof(pstate->data.auto_clear));
+    if (pstate->mode == PACKAGE_MODE_VALUE_START) {
+        memset(&pstate->data.auto_clear, 0, sizeof(pstate->data.auto_clear));
+    }
     byte_read = syntiant_pkg_read_chunk_data(pstate,
             (uint8_t*)&pstate->data.auto_clear, *(uint32_t *)pstate->length, 0, 1, 1);
     pstate->partially_read_length += byte_read;
@@ -393,10 +403,15 @@ syntiant_ndp120_pkg_parse_dnn_pwr_config(syntiant_pkg_parser_state_t *pstate)
     unsigned int byte_read = 0;
 
     if (pstate->mode == PACKAGE_MODE_VALUE_START) {
-        /* sanity checks on the TLV */
+        /* Reject lengths that do not match the power field. */
+        if (*(uint32_t *)pstate->length != sizeof(pstate->data.dnn_power)) {
+            return SYNTIANT_PACKAGE_ERROR_UNKNOWN_TLV;
+        }
     }
 
-    memset(&pstate->data.dnn_power, 0, sizeof(pstate->data.dnn_power));
+    if (pstate->mode == PACKAGE_MODE_VALUE_START) {
+        memset(&pstate->data.dnn_power, 0, sizeof(pstate->data.dnn_power));
+    }
     byte_read = syntiant_pkg_read_chunk_data(pstate,
         (uint8_t*) &pstate->data.dnn_power, *(uint32_t *) pstate->length, 0, 1, 1);
     pstate->partially_read_length += byte_read;
@@ -922,6 +937,13 @@ syntiant_ndp120_pkg_parse_sensor_cfg(syntiant_pkg_parser_state_t *pstate)
                 sizeof(pstate->data.sensor_cfg.v1.base_sensor_config), 0, 1, 1);
         pstate->partially_read_length += byte_read;
         if (pstate->expected_bytes == 0) {
+            /* Bound the count before reading transaction entries. */
+            if (pstate->data.sensor_cfg.v1.base_sensor_config.
+                    num_ifc_transactions >
+                SYNTIANT_PACKAGE_IFC_TRANSACTIONS_MAX) {
+                s = SYNTIANT_PACKAGE_ERROR_SENSOR_CONFIG_V1;
+                goto error;
+            }
             if (pstate->data.sensor_cfg.v1.base_sensor_config.
                 num_ifc_transactions) {
                 pstate->data.sensor_cfg.v1.parser.parsing =
@@ -931,6 +953,12 @@ syntiant_ndp120_pkg_parse_sensor_cfg(syntiant_pkg_parser_state_t *pstate)
                 pstate->data.sensor_cfg.v1.parser.parsed = SENC_PARSE_DONE;
 
                 /* save sensor related config data for next step */
+                /* Guard the fixed-size saved configuration array. */
+                if (syntiant_sensor_cfg_state.num_sensor_cfg >=
+                    NDP_FW_SENSOR_MAX) {
+                    s = SYNTIANT_PACKAGE_ERROR_SENSOR_CONFIG_V1;
+                    goto error;
+                }
                 sensor_cfg_saved[syntiant_sensor_cfg_state.num_sensor_cfg].v1
                                 = pstate->data.sensor_cfg.v1;
                 syntiant_sensor_cfg_state.num_sensor_cfg++;
@@ -947,6 +975,13 @@ syntiant_ndp120_pkg_parse_sensor_cfg(syntiant_pkg_parser_state_t *pstate)
                  sizeof(pstate->data.sensor_cfg.v1.sensor_trans[0]), 0, 1, 1);
         pstate->partially_read_length += byte_read;
         if (pstate->expected_bytes == 0) {
+            /* Validate transaction bytes before saving the config. */
+            if (pstate->data.sensor_cfg.v1.sensor_trans[
+                    pstate->data.sensor_cfg.v1.parser.cur_transaction].
+                    num_ifc_bytes > SYNTIANT_PACKAGE_NUM_IFC_BYTES_MAX) {
+                s = SYNTIANT_PACKAGE_ERROR_SENSOR_CONFIG_V1;
+                goto error;
+            }
             pstate->data.sensor_cfg.v1.parser.cur_transaction++;
             if (pstate->data.sensor_cfg.v1.parser.cur_transaction <
                 pstate->data.sensor_cfg.v1.base_sensor_config.num_ifc_transactions) {
@@ -956,6 +991,12 @@ syntiant_ndp120_pkg_parse_sensor_cfg(syntiant_pkg_parser_state_t *pstate)
                 pstate->data.sensor_cfg.v1.parser.parsed = SENC_PARSE_DONE;
 
                 /* save sensor related config data for next step */
+                /* Guard the fixed-size saved configuration array. */
+                if (syntiant_sensor_cfg_state.num_sensor_cfg >=
+                    NDP_FW_SENSOR_MAX) {
+                    s = SYNTIANT_PACKAGE_ERROR_SENSOR_CONFIG_V1;
+                    goto error;
+                }
                 sensor_cfg_saved[syntiant_sensor_cfg_state.num_sensor_cfg].v1
                                 = pstate->data.sensor_cfg.v1;
                 syntiant_sensor_cfg_state.num_sensor_cfg++;
@@ -1105,7 +1146,6 @@ syntiant_ndp120_pkg_parse_read_nn_metadata_v2(
 {
     int s = SYNTIANT_PACKAGE_ERROR_NONE;
     unsigned int byte_read = 0;
-    uint32_t i = 0;
     syntiant_nn_metadata_v2_t *meta = &pstate->data.nn_metadata.v2;
 
     meta->parser.parsed = meta->parser.parsing;
@@ -1136,6 +1176,13 @@ syntiant_ndp120_pkg_parse_read_nn_metadata_v2(
         pstate->partially_read_length += byte_read;
         if (pstate->expected_bytes == 0) {
             meta->parser.cur_layer = 0;
+            /* Validate all counts before using them as copy sizes. */
+            if (meta->base_meta.num_layers > METADATA_MAX_NUM_LAYERS ||
+                meta->base_meta.num_inputs > METADATA_MAX_NUM_INPUTS ||
+                meta->base_meta.num_outputs > METADATA_MAX_NUM_OUTPUTS) {
+                s = SYNTIANT_PACKAGE_ERROR_NN_METADATA_V1;
+                goto error;
+            }
             meta->parser.parsing = NNM_PARSE_INDICES_LAYER;
         }
     } else if (meta->parser.parsing == NNM_PARSE_INDICES_LAYER) {
@@ -1172,10 +1219,11 @@ syntiant_ndp120_pkg_parse_read_nn_metadata_v2(
             + meta->base_meta.num_inputs + meta->base_meta.num_layers);
         size = 4 * ((size + 3) / 4) - size;
         if (pstate->expected_bytes == 0) pstate->expected_bytes = size;
-        for (i = 0; i < size; i++) {
-            uint8_t pad;
+        /* Stage the complete alignment padding, including split reads. */
+        {
+            uint8_t padding[3] = {0};
             byte_read = syntiant_pkg_read_chunk_data(
-                pstate, (uint8_t *)&pad, size, 0, 1, 1);
+                pstate, padding, size, 0, 1, 1);
             pstate->partially_read_length += byte_read;
         }
         if (pstate->expected_bytes == 0)
@@ -1263,20 +1311,47 @@ syntiant_ndp120_pkg_parse_read_algo_params_v1(
         syntiant_pkg_parser_state_t *pstate) {
     int s = SYNTIANT_PACKAGE_ERROR_NONE;
     unsigned int bytes_read = 0;
-    unsigned int size = 0;
+    uint32_t base_size = sizeof(pstate->data.algo_params.base);
+    uint32_t payload_size;
+    uint32_t tlv_length = *(uint32_t *)pstate->length;
 
-    size = sizeof(pstate->data.algo_params.base);
-    bytes_read = syntiant_pkg_read_chunk_data(
-        pstate, (uint8_t *)&pstate->data.algo_params.base, size, 0, 1, 1);
+    /* Require a complete header and a payload that fits its buffer. */
+    if (pstate->mode == PACKAGE_MODE_VALUE_START && tlv_length < base_size) {
+        return SYNTIANT_PACKAGE_ERROR_UNKNOWN_TLV;
+    }
 
-    pstate->partially_read_length += bytes_read;
+    if (pstate->partially_read_length < base_size) {
+        bytes_read = syntiant_pkg_read_chunk_data(
+            pstate, (uint8_t *)&pstate->data.algo_params.base,
+            base_size, 0, 1, 1);
+        pstate->partially_read_length += bytes_read;
+        if (pstate->expected_bytes != 0 ||
+            pstate->partially_read_length < base_size) {
+            pstate->mode = PACKAGE_MODE_VALUE_CONT;
+            pstate->value_mode = PACKAGE_MODE_NO_PARTIAL_VALUE;
+            return s;
+        }
+    }
 
-    bytes_read = syntiant_pkg_read_chunk_data(
-        pstate, (uint8_t*)pstate->data.algo_params.payload,
-        pstate->data.algo_params.base.payload_size, 0, 1, 1);
-    pstate->partially_read_length += bytes_read;
+    payload_size = pstate->data.algo_params.base.payload_size;
+    if (payload_size > sizeof(pstate->data.algo_params.payload) ||
+        tlv_length != base_size + payload_size) {
+        return SYNTIANT_PACKAGE_ERROR_UNKNOWN_TLV;
+    }
 
-    if (pstate->partially_read_length == *(uint32_t*)pstate->length) {
+    if (payload_size && pstate->partially_read_length < tlv_length) {
+        int mode = pstate->mode;
+        if (pstate->expected_bytes == 0) {
+            pstate->mode = PACKAGE_MODE_VALUE_START;
+        }
+        bytes_read = syntiant_pkg_read_chunk_data(
+            pstate, pstate->data.algo_params.payload,
+            payload_size, 0, 1, 1);
+        pstate->partially_read_length += bytes_read;
+        pstate->mode = mode;
+    }
+
+    if (pstate->partially_read_length == tlv_length) {
         pstate->mode = PACKAGE_MODE_TAG_START;
         pstate->value_mode = PACKAGE_MODE_VALID_PARTIAL_VALUE;
         if (pstate->expected_bytes != 0) {
@@ -1284,16 +1359,9 @@ syntiant_ndp120_pkg_parse_read_algo_params_v1(
             goto error;
         }
     } else {
-        if (pstate->expected_bytes) {
-            /* Failed to read the requested chunk, wait */
-            pstate->mode = PACKAGE_MODE_VALUE_CONT;
-            pstate->value_mode = PACKAGE_MODE_NO_PARTIAL_VALUE;
-        } else {
-            /* chunk was read successfully */
-            pstate->mode = PACKAGE_MODE_VALUE_CONT;
-            pstate->value_mode = PACKAGE_MODE_VALID_PARTIAL_VALUE;
-            pstate->expected_bytes = size;
-        }
+        pstate->mode = PACKAGE_MODE_VALUE_CONT;
+        pstate->value_mode = pstate->expected_bytes
+            ? PACKAGE_MODE_NO_PARTIAL_VALUE : PACKAGE_MODE_VALID_PARTIAL_VALUE;
     }
 
 error:
@@ -1734,6 +1802,11 @@ syntiant_read_match_producer(struct syntiant_ndp_device_s *ndp)
     uint32_t net_id = ndp120->last_network_id;
     struct syntiant_ndp120_secure_match_data secure_match;
 
+    /* Never use an untrusted mailbox ID to index match state. */
+    if (net_id >= MAX_NNETWORKS) {
+        return SYNTIANT_NDP_ERROR_FAIL;
+    }
+
     if (ndp120->secure_boot_required || ndp120->chip_is_locked) {
         /* read from Open RAM */
         s = syntiant_ndp120_read_block(ndp, 1, NDP120_MCU_OPEN_RAM_MATCH_RESULTS,
@@ -1927,8 +2000,14 @@ mbout_processor(struct syntiant_ndp_device_s *ndp, uint32_t *notify)
     default:
         /* check for a match */
         if (data & SYNTIANT_NDP120_MB_MCU_NETWORK_MASK) {
-            ndp120->last_network_id =
+            uint32_t network_id =
                 (data & ~SYNTIANT_NDP120_MB_MCU_NETWORK_MASK) & 0xFF;
+            /* Reject invalid IDs before storing or using them. */
+            if (network_id >= MAX_NNETWORKS) {
+                s = SYNTIANT_NDP_ERROR_FAIL;
+                goto error;
+            }
+            ndp120->last_network_id = network_id;
             s = syntiant_read_match_producer(ndp);
             if (s) goto error;
             s = mbout_send_resp(ndp, SYNTIANT_NDP120_MB_MCU_NOP);
@@ -2821,6 +2900,12 @@ syntiant_ndp120_pkg_parse_php_collection_v7(struct syntiant_ndp_device_s *ndp)
     memset(&ph_config, 0, sizeof(ph_config));
     switch (pstate->data.phc_v7.parser.parsed) {
         case PHC_PARSE_COLLECTION_PARAMS:
+            /* Only the two supported networks fit the classes table. */
+            if (!pstate->data.phc_v7.collection.num_ph ||
+                pstate->data.phc_v7.collection.num_ph > MAX_NNETWORKS) {
+                s = SYNTIANT_PACKAGE_ERROR_NN_PH_COLLECTION_V7;
+                goto done;
+            }
             ph_config.set = SYNTIANT_NDP120_CONFIG_SET_POSTERIOR_CONFIG_SET_NUM_PH;
             ph_config.ph_num = pstate->data.phc_v7.collection.num_ph;
             s = syntiant_ndp120_posterior_config_no_sync(ndp, &ph_config);
@@ -4462,7 +4547,7 @@ syntiant_ndp120_pkg_parse_dsp_mcu_secondary_valildation_v1(
     syntiant_ndp120_device_t *ndp120 = &ndp->d.ndp120;
     syntiant_dsp_mcu_secondary_validation_t *parsed_node;
     struct ndp120_val_type_one_shot_s config = {0};
-    uint8_t sec_val_type[NDP120_DNN_MAX_NUM_NETWORKS];
+    uint8_t sec_val_type[sizeof(uint32_t)] = {0};
     uint32_t adr;
 
     if (pstate->mode == PACKAGE_MODE_VALUE_START) {
@@ -4471,9 +4556,16 @@ syntiant_ndp120_pkg_parse_dsp_mcu_secondary_valildation_v1(
 
         parsed_node = &(pstate->data.dsp_mcu_sec_val);
 
+        /* Validate network_id before indexing or addressing firmware. */
+        if (parsed_node->network_id >= NDP120_DNN_MAX_NUM_NETWORKS) {
+            s = SYNTIANT_PACKAGE_ERROR_UNKNOWN_TLV;
+            goto error;
+        }
+
         adr = (uint32_t) (ndp120->mcu_fw_state_addr + (uint32_t)
                 offsetof(struct ndp120_fw_state_s, sec_validation_type));
 
+        /* Stage the full firmware word, preserving untouched bytes. */
         s = syntiant_ndp120_read_block(ndp, 1, adr,
             &sec_val_type, sizeof(uint32_t));
         if (s) goto error;
@@ -6927,28 +7019,58 @@ int syntiant_ndp120_init(
 
     case SYNTIANT_NDP_INIT_MODE_RESET:
     case SYNTIANT_NDP_INIT_MODE_RESET_ENFORCE_COMPATIBILITY:
-        do {
-            /* full POR */
-            s = ndp_spi_read(NDP120_SPI_CTL, &data);
-            if (s) goto error;
-            data = NDP120_SPI_CTL_PORSTN_MASK_INSERT(data, 0);
-            s = ndp_spi_write(NDP120_SPI_CTL, data);
-            if (s) goto error;
-            while(1) {
-                s = ndp_spi_read(NDP120_SPI_ID0, &spi_data);
+        {
+            /* Bound both reset retries and ID0 polling. */
+            const int max_reset_attempts = 10;
+            const int id0_polls = 100;
+            const unsigned id0_poll_udelay = 200;
+            int attempt = 0;
+
+            do {
+                int n;
+                int id0_ready = 0;
+
+                if (attempt++ >= max_reset_attempts) {
+                    DEBUG_PRINTF("NDP120 did not boot after %d resets\n",
+                            max_reset_attempts);
+                    s = SYNTIANT_NDP_ERROR_TIMEOUT;
+                    goto error;
+                }
+
+                /* full POR */
+                s = ndp_spi_read(NDP120_SPI_CTL, &data);
                 if (s) goto error;
-                if (spi_data != 0xff) break;
-            }
-                        int n = 100;
-            while (n--) {
-                s = ndp_spi_read(NDP120_SPI_INTSTS, &spi_data);
+                data = NDP120_SPI_CTL_PORSTN_MASK_INSERT(data, 0);
+                s = ndp_spi_write(NDP120_SPI_CTL, data);
                 if (s) goto error;
-                if (spi_data) break;
-            }
-            mbout = 0;
-            s = ndp_spi_read(NDP120_SPI_MBOUT, &mbout);
-            if (s) goto error;
-        } while(mbout == 0);
+
+                for (n = 0; n < id0_polls; n++) {
+                    s = ndp_spi_read(NDP120_SPI_ID0, &spi_data);
+                    if (s) goto error;
+                    if (spi_data != 0xff) {
+                        id0_ready = 1;
+                        break;
+                    }
+                    if (ndp->iif.udelay) {
+                        ndp->iif.udelay(id0_poll_udelay);
+                    }
+                }
+                if (!id0_ready) {
+                    mbout = 0;
+                    continue;
+                }
+
+                n = 100;
+                while (n--) {
+                    s = ndp_spi_read(NDP120_SPI_INTSTS, &spi_data);
+                    if (s) goto error;
+                    if (spi_data) break;
+                }
+                mbout = 0;
+                s = ndp_spi_read(NDP120_SPI_MBOUT, &mbout);
+                if (s) goto error;
+            } while (mbout == 0);
+        }
 
         /* Drive the interrupt line output active high interrupts */
         spi_data = NDP120_SPI_CFG_INTEN(1) | NDP120_SPI_CFG_INTNEG(0);
@@ -7351,6 +7473,8 @@ int syntiant_ndp120_load(struct syntiant_ndp_device_s *ndp, void *chunk, int len
         return syntiant_ndp120_secure_load(ndp, chunk, (uint32_t) len);
     }
     if (ulen == 0) {
+        /* A fresh parser session abandons any pending sensor TLVs. */
+        syntiant_sensor_cfg_state.num_sensor_cfg = 0;
         /* check if fw or NN params are already there, not board params*/
         int is_any_pkg_loaded = (ndp120->paramver_len || ndp120->fwver_len);
         memset(&ndp120->bl_state, 0, sizeof(ndp120->bl_state));
@@ -7423,6 +7547,10 @@ int syntiant_ndp120_load(struct syntiant_ndp_device_s *ndp, void *chunk, int len
     }
 
 error:
+    /* Discard deferred configs after an abandoned package load. */
+    if (s && s != SYNTIANT_NDP_ERROR_MORE) {
+        syntiant_sensor_cfg_state.num_sensor_cfg = 0;
+    }
     return s;
 }
 
@@ -9112,6 +9240,17 @@ int syntiant_ndp120_secure_get_info(struct syntiant_ndp_device_s *ndp,
         s = syntiant_ndp120_read(ndp, 1, address, &sec_data->total_nn);
         if (s) goto error;
 
+        /* The caller's scale-factor storage is sized for this limit. */
+        if (sec_data->total_nn > MAX_NNETWORKS) {
+            s = SYNTIANT_NDP_ERROR_INVALID_LENGTH;
+            goto error;
+        }
+        /* Don't read scale factors through a missing output buffer. */
+        if (sec_data->total_nn && !sec_data->scale_factor) {
+            s = SYNTIANT_NDP_ERROR_ARG;
+            goto error;
+        }
+
         address += (uint32_t)sizeof(uint32_t);
         sf_len = (uint32_t)(sec_data->total_nn * sizeof(uint32_t));
         s = syntiant_ndp120_read_block(ndp, 1, address,
@@ -9386,8 +9525,13 @@ int syntiant_ndp120_secure_get_debug(struct syntiant_ndp_device_s *ndp,
     uint32_t address = NDP120_MCU_OPEN_RAM_RESULTS;
     uint32_t cmd[2] = {NDP_MBIN_REQUEST_SECURE_GET_DEBUG, 0};
     struct syntiant_ndp120_device_s *ndp120 = &ndp->d.ndp120;
-    uint32_t size = sizeof(struct ndp120_debug_cnt_s) + sizeof(ndp120_dsp_counters_t);
     int secure_boot = ndp120->secure_boot_required || ndp120->chip_is_locked;
+
+    /* Require both caller buffers before issuing the secure read. */
+    if (!mcu_dsp_dbg_cnts || !mcu_dsp_dbg_cnts->mcu_dbg_cnt ||
+        !mcu_dsp_dbg_cnts->dsp_cnt) {
+        return SYNTIANT_NDP_ERROR_ARG;
+    }
 
     if (!secure_boot) {
         return SYNTIANT_NDP_ERROR_UNSUP;
@@ -9398,20 +9542,24 @@ int syntiant_ndp120_secure_get_debug(struct syntiant_ndp_device_s *ndp,
 	    return s;
     }
 
-    if (mcu_dsp_dbg_cnts) {
-        /* write secure cmd data */
-        s = syntiant_ndp120_write_block(ndp, 1, NDP120_MCU_OPEN_RAM_BGN, cmd,
-                sizeof(cmd));
-        if (s) goto error;
+    /* write secure cmd data */
+    s = syntiant_ndp120_write_block(ndp, 1, NDP120_MCU_OPEN_RAM_BGN, cmd,
+            sizeof(cmd));
+    if (s) goto error;
 
-        /* send secure command */
-        s = syntiant_ndp120_do_mailbox_req_no_sync(ndp,
-            SYNTIANT_NDP120_MB_MCU_SECURE_CMD, NULL);
-        if (s) goto error;
+    /* send secure command */
+    s = syntiant_ndp120_do_mailbox_req_no_sync(ndp,
+        SYNTIANT_NDP120_MB_MCU_SECURE_CMD, NULL);
+    if (s) goto error;
 
-        s = syntiant_ndp120_read_block(ndp, 1, address, mcu_dsp_dbg_cnts, size);
-        if (s) goto error;
-    }
+    /* Read each firmware block into its matching caller buffer. */
+    s = syntiant_ndp120_read_block(ndp, 1, address,
+        mcu_dsp_dbg_cnts->mcu_dbg_cnt, sizeof(*mcu_dsp_dbg_cnts->mcu_dbg_cnt));
+    if (s) goto error;
+    address += sizeof(*mcu_dsp_dbg_cnts->mcu_dbg_cnt);
+    s = syntiant_ndp120_read_block(ndp, 1, address,
+        mcu_dsp_dbg_cnts->dsp_cnt, sizeof(*mcu_dsp_dbg_cnts->dsp_cnt));
+    if (s) goto error;
 error:
     s0 = (ndp->iif.unsync)(ndp->iif.d);
     s = s ? s : s0;
@@ -9647,7 +9795,8 @@ int syntiant_ndp120_secure_config_tank_size(struct syntiant_ndp_device_s *ndp,
             sizeof(payload_in_MSB));
     if (s) goto error;
 
-    s = syntiant_ndp120_do_mailbox_req(ndp,
+    /* Reuse the lock held across the secure payload and mailbox call. */
+    s = syntiant_ndp120_do_mailbox_req_no_sync(ndp,
             NDP120_DSP_MB_H2D_EXT_SET_TANK_SIZE, NULL);
     if (s) goto error;
 
@@ -9742,6 +9891,11 @@ static int syntiant_ndp120_alloc_algo_config_area_no_sync(
     uint32_t payload_in_MSB[NDP120_DSP_MB_H2D_SIZE] = {0};
     uint32_t algo_config_sizes[NDP120_DSP_ALGO_CONFIG_MAX_COUNT];
 
+    /* Validate before indexing the allocation-size table. */
+    if (algo_config_idx >= NDP120_DSP_ALGO_CONFIG_MAX_COUNT) {
+        return SYNTIANT_NDP_ERROR_ARG;
+    }
+
     /* validate algo config index and algo area size alignment */
     /* read total size of allocated algo config areas in th device */
     adx = ndp->d.ndp120.dsp_fw_state_addr +
@@ -9785,7 +9939,8 @@ int syntiant_ndp120_alloc_algo_config_area(struct syntiant_ndp_device_s *ndp,
         uint8_t algo_config_idx, uint32_t size)
 {
     int s0, s = SYNTIANT_NDP_ERROR_NONE;
-    if (algo_config_idx > NDP120_DSP_ALGO_CONFIG_MAX_COUNT) {
+    /* The table's upper bound is exclusive. */
+    if (algo_config_idx >= NDP120_DSP_ALGO_CONFIG_MAX_COUNT) {
         s = SYNTIANT_NDP_ERROR_ARG;
         goto out;
     }

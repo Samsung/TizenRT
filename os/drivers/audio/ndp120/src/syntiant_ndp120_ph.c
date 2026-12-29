@@ -256,6 +256,13 @@ int syntiant_ndp120_posterior_config_no_sync(
         goto error;
     }
 
+    /* Reject caller-supplied types before firmware access. */
+    if ((config->set & SYNTIANT_NDP120_CONFIG_SET_POSTERIOR_CONFIG_SET_PH_TYPE)
+        && config->ph_type >= MAX_PH_ALGOS) {
+        s = SYNTIANT_NDP_ERROR_ARG;
+        goto error;
+    }
+
     if ((config->set & SYNTIANT_NDP120_CONFIG_SET_POSTERIOR_CONFIG_SET_ENABLE)
         && (config->set
             & ((unsigned int)~SYNTIANT_NDP120_CONFIG_SET_POSTERIOR_CONFIG_SET_ENABLE))) {
@@ -351,6 +358,11 @@ int syntiant_ndp120_posterior_config_no_sync(
     if (s) goto error;
 
     if (config->set & SYNTIANT_NDP120_CONFIG_SET_POSTERIOR_CONFIG_SET_NUM_PH) {
+        /* Firmware counts must also fit the host-side table. */
+        if (config->ph_num > MAX_NNETWORKS) {
+            s = SYNTIANT_NDP_ERROR_ARG;
+            goto error;
+        }
         ph_num = config->ph_num;
         s = syntiant_ndp120_write(ndp, 1, fw_state_addr + offset, ph_num);
 
@@ -362,6 +374,12 @@ int syntiant_ndp120_posterior_config_no_sync(
     if (s) goto error;
 
     config->ph_num = ph_num;
+
+    /* Bound ph_idx independently of firmware's reported count. */
+    if (config->ph_idx >= MAX_NNETWORKS) {
+        s = SYNTIANT_NDP_ERROR_ARG;
+        goto error;
+    }
 
     if (config->ph_idx >= ph_num){
         s = SYNTIANT_NDP_ERROR_ARG;
@@ -387,6 +405,12 @@ int syntiant_ndp120_posterior_config_no_sync(
         if (s) goto error;
     } else {
         ph_type = config->ph_type;
+    }
+
+    /* Validate selected types before address/table use. */
+    if (ph_type >= MAX_PH_ALGOS) {
+        s = SYNTIANT_NDP_ERROR_ARG;
+        goto error;
     }
 
     ph_data_addr = (uint32_t)ndp->d.ndp120.mcu_fw_ph_data_coll_addr;
@@ -721,7 +745,7 @@ int syntiant_ndp120_custom_posterior_handler(
     struct syntiant_ndp_device_s *ndp,
     struct syntiant_posterior_handler_s *cfg)
 {
-    int s;
+    int s, s0;
 
     if (cfg->id >= MAX_PH_ALGOS ||
         cfg->op > NDP120_PH_OP_ATTACH_NN ||
@@ -738,14 +762,9 @@ int syntiant_ndp120_custom_posterior_handler(
     }
 
     s = syntiant_ndp120_custom_posterior_handler_no_sync(ndp, cfg);
-    if (s) {
-        goto error;
-    }
-
-    s = (ndp->iif.unsync)(ndp->iif.d);
-    if (s) {
-        goto error;
-    }
+    /* Release both mailbox mutexes after every successful sync. */
+    s0 = (ndp->iif.unsync)(ndp->iif.d);
+    s = s ? s : s0;
 
 error:
     return s;
