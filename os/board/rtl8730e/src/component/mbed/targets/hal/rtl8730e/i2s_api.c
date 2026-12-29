@@ -111,11 +111,12 @@ static I2S_USER_CB I2SUserCB; /* Pointer to I2S User Callback */
 #ifdef CONFIG_AMEBASMART_I2S_TX
 static void i2s_release_tx_page(uint8_t i2s_index)
 {
+	(void)i2s_index;
 	pTX_BLOCK ptx_block = &(sp_tx_info.tx_block[sp_tx_info.tx_gdma_cnt]);
 
 	if (sp_tx_info.tx_empty_flag) {
 	} else {
-		memcpy((void *)ptx_block->tx_addr, sp_tx_info.tx_zero_block.tx_addr, sp_tx_info.tx_page_size);
+		memcpy((void *)ptx_block->tx_addr, (void *)sp_tx_info.tx_zero_block.tx_addr, sp_tx_info.tx_page_size);
 		DCache_CleanInvalidate((uint32_t)ptx_block->tx_addr, sp_tx_info.tx_page_size);
 		ptx_block->tx_gdma_own = 0;
 		sp_tx_info.tx_gdma_cnt++;
@@ -128,7 +129,6 @@ static void i2s_release_tx_page(uint8_t i2s_index)
 int i2s_dma_tx_done(uint8_t page_num)
 {
 	(void)page_num;
-	int cnt = 0;
 	for (int i = 0; i < sp_tx_info.tx_page_num; i++) {
 		pTX_BLOCK ptx_block = &(sp_tx_info.tx_block[i]);
 		if (ptx_block->tx_gdma_own) {
@@ -139,6 +139,7 @@ int i2s_dma_tx_done(uint8_t page_num)
 }
 static uint32_t *i2s_get_ready_tx_page(uint8_t i2s_index)
 {
+	(void)i2s_index;
 	pTX_BLOCK ptx_block = &(sp_tx_info.tx_block[sp_tx_info.tx_gdma_cnt]);
 
 	if (ptx_block->tx_gdma_own) {
@@ -181,7 +182,7 @@ static uint32_t *i2s_get_free_rx_page(uint8_t i2s_index)
 #endif
 
 #ifdef CONFIG_AMEBASMART_I2S_TX
-static void i2s_tx_isr(void *sp_data)
+static u32 i2s_tx_isr(void *sp_data)
 {
 	u32 *pbuf;
 	SP_GDMA_STRUCT *gs = sp_data;
@@ -239,12 +240,12 @@ static void i2s_tx_isr(void *sp_data)
 	pbuf = i2s_get_ready_tx_page(i2s_index);
 	I2SUserCB.TxCCB(I2SUserCB.TxCBId, (char*)pbuf);
 
-
+	return 0;
 }
 #endif
 
 #ifdef CONFIG_AMEBASMART_I2S_RX
-static void i2s_rx_isr(void *sp_data)
+static u32 i2s_rx_isr(void *sp_data)
 {
 	SP_GDMA_STRUCT *gs = sp_data;
 	PGDMA_InitTypeDef GDMA_InitStruct;
@@ -261,6 +262,8 @@ static void i2s_rx_isr(void *sp_data)
 	DCache_CleanInvalidate((uint32_t)prx_block->rx_addr, sp_rx_info.rx_page_size);
 	I2SUserCB.RxCCB((uint32_t)NULL, (void *)(uint32_t)prx_block->rx_addr);
 	i2s_get_free_rx_page(i2s_index);
+
+	return 0;
 }
 #endif
 
@@ -276,6 +279,12 @@ static void i2s_rx_isr(void *sp_data)
 void i2s_set_dma_buffer(i2s_t *obj, char *tx_buf, char *rx_buf,
 						uint32_t page_num, uint32_t page_size)
 {
+#ifndef CONFIG_AMEBASMART_I2S_TX
+	(void)tx_buf;
+#endif
+#ifndef CONFIG_AMEBASMART_I2S_RX
+	(void)rx_buf;
+#endif
 	assert_param(IS_SP_SEL_I2S(obj->i2s_idx));
 
 #if defined(CONFIG_AMEBASMART_I2S_TX) || defined(CONFIG_AMEBASMART_I2S_RX)
@@ -602,6 +611,7 @@ void i2s_deinit(i2s_t *obj)
 #ifdef CONFIG_AMEBASMART_I2S_TX
 int *i2s_get_tx_page(i2s_t *obj)
 {
+	(void)obj;
 	pTX_BLOCK ptx_block = &(sp_tx_info.tx_block[sp_tx_info.tx_usr_cnt]);
 
 	if (ptx_block->tx_gdma_own) {

@@ -103,6 +103,7 @@ static void syu645b_control_reset_pin(bool active)
 
 static void syu645b_control_powerdown(bool enter_powerdown)
 {
+	(void)enter_powerdown;
 	/* currently does nothing */
 }
 

@@ -88,7 +88,6 @@
 #include "objects.h"
 #include "ameba_uart.h"
 #include "tinyara/kmalloc.h"
-#include "osdep_service.h"
 #include "ameba_vector.h"
 #include <tinyara/spinlock.h>
 /****************************************************************************
@@ -238,7 +237,7 @@ struct rtl8730e_up_dev_s {
 	uint8_t tx_level;
 };
 #ifdef CONFIG_SMP
-volatile spinlock_t g_loguart_ier_lock = SP_UNLOCKED;
+spinlock_t g_loguart_ier_lock = SP_UNLOCKED;
 #endif
 /****************************************************************************
  * Private Function Prototypes
@@ -895,7 +894,7 @@ static void rtl8730e_up_shutdown(struct uart_dev_s *dev)
 	DEBUGASSERT(priv);
 	DEBUGASSERT(sdrv[uart_index_get(priv->tx)]);
 	serial_free(sdrv[uart_index_get(priv->tx)]);
-	rtw_free(sdrv[uart_index_get(priv->tx)]);
+	rtos_mem_free(sdrv[uart_index_get(priv->tx)]);
 	sdrv[uart_index_get(priv->tx)] = NULL;
 }
 

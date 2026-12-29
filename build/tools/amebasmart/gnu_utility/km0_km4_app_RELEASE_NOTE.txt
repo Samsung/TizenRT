@@ -1,5 +1,10 @@
 /* == "version" + "Realtek git version" + "compile date" + "compile time" == */
 
+== version 362b507067 2026/12/23-18:48:10 ==
+1. Sync to v1.2 e26f1578f7
+2. Add support for multi-sta CSI
+3. Add wifi IPC recovery mechanism
+
 == version 9a9e4446dd 2026/12/21-13:10:11 ==
 1. read OTP to check if HW IWDG is enabled, if disable we will enable SW IWDG so that as to prevent KM0 from hanging.
 2. up_print_iwdg_status: HW IWDG is enabled  and [MAIN-I] HW IWDG refresh on! when HW IWDG is enabled.

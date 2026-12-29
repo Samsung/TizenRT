@@ -123,6 +123,7 @@ static struct rtl8730e_adam110_audioinfo_s g_adam110info = {
 
 static void rtl8730e_adam110_irq_handler(uint32_t id, gpio_irq_event event)
 {
+	(void)event;
 	/* we are using level based interrupt trigger here,
 	 * so, we have to disable this particular gpio interrupt
 	 * until we finish this particular interrupt related work

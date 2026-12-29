@@ -68,7 +68,7 @@
 //  return;
 //}
 //
-void __cpu_idle(void)
+noreturn_function void __cpu_idle(void)
 {
 	while (1);
 	//return;

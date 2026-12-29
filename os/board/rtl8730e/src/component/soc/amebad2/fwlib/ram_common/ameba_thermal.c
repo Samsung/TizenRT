@@ -341,7 +341,7 @@ float TM_GetFdegree(u32 Data)
 
 	}
 
-	return ((Cdegree * 1.8) + 32);
+	return ((Cdegree * 1.8f) + 32);
 }
 
 /******************* (C) COPYRIGHT 2020 Realtek Semiconductor *****END OF FILE****/

@@ -22,12 +22,14 @@
 
 int OTA_UserImageSignatureCheck(uint32_t input_addr)
 {
+	(void)input_addr;
 	return TRUE;
 }
 
 
 int OTA_KernelImageSignatureCheck(uint32_t input_addr)
 {
+	(void)input_addr;
 	return TRUE;
 }
 
