@@ -1,0 +1,10 @@
+# Match each target branch by its exact name.
+master:
+  - base-branch: '^master$'
+
+nuttx-12.13.0-migration:
+  - base-branch: '^nuttx-12\.13\.0-migration$'
+
+defconfig:
+  - changed-files:
+      - any-glob-to-any-file: '**/defconfig'
