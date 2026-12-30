@@ -32,6 +32,8 @@
 #include <arch/chip/memory_region.h>
 #include <tinyara/binfmt/elf.h>
 
+#include "sched/sched.h"
+#include "mm_heap/mm.h"
 #include "binary_manager/binary_manager_internal.h"
 
 /****************************************************************************
@@ -44,7 +46,10 @@
 #define HASH_SIZE          CONFIG_MEM_LEAK_CHECKER_HASH_TABLE_SIZE
 #define MEM_DUMP_MAX_BYTES 32
 
-#define MM_PREV_NODE_SIZE(x)            ((x)->preceding & ~MM_ALLOC_BIT)
+/* In the current node layout, size carries the alloc bit and preceding is
+ * the pure physical preceding-chunk size.
+ */
+#define MM_PREV_NODE_SIZE(x)            ((x)->preceding)
 
 struct alloc_node_info_s {
 	volatile struct mm_allocnode_s *node;
@@ -127,11 +132,11 @@ static int get_node_cnt(struct mm_heap_s *heap)
 {
 	volatile struct mm_allocnode_s *node;
 	mmsize_t node_size;
-	node_size = SIZEOF_MM_ALLOCNODE;
+	node_size = MM_SIZEOF_ALLOCNODE;
 
 	int ret = 0;
 	
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	int region;
 #else
 #define region 0
@@ -139,12 +144,12 @@ static int get_node_cnt(struct mm_heap_s *heap)
 
 	/* Visit each region */
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	for (region = 0; region < heap->mm_nregions; region++)
 #endif
 	{
-		node_size = SIZEOF_MM_ALLOCNODE;
-		for (node = heap->mm_heapstart[region]; node < heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + node->size)) {
+		node_size = MM_SIZEOF_ALLOCNODE;
+		for (node = heap->mm_heapstart[region]; node < heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + MM_SIZEOF_NODE(node))) {
 			ASSERT(node->size);
 			/* Ignore the heap start checking, because there is a guard node in heap start */
 			if (node == heap->mm_heapstart[region]) {
@@ -154,9 +159,9 @@ static int get_node_cnt(struct mm_heap_s *heap)
 			if (node_size != MM_PREV_NODE_SIZE(node)) {
 				continue;
 			}
-			node_size = node->size;
+			node_size = MM_SIZEOF_NODE(node);
 			/* Check if the node corresponds to an allocated memory chunk */
-			if ((node->preceding & MM_ALLOC_BIT) != 0) {
+			if ((node->size & MM_ALLOC_BIT) != 0) {
 				ret++;
 			}
 		}
@@ -169,11 +174,11 @@ static void fill_hash_table(struct mm_heap_s *heap, int *leak_cnt, int *broken_c
 {
 	volatile struct mm_allocnode_s *node;
 	mmsize_t node_size;
-	node_size = SIZEOF_MM_ALLOCNODE;
+	node_size = MM_SIZEOF_ALLOCNODE;
 
-	mm_takesemaphore(heap);
+	mm_lock(heap);
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	int region;
 #else
 #define region 0
@@ -181,12 +186,12 @@ static void fill_hash_table(struct mm_heap_s *heap, int *leak_cnt, int *broken_c
 
 	/* Visit each region */
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	for (region = 0; region < heap->mm_nregions; region++)
 #endif
 	{
-		node_size = SIZEOF_MM_ALLOCNODE;
-		for (node = heap->mm_heapstart[region]; node < heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + node->size)) {
+		node_size = MM_SIZEOF_ALLOCNODE;
+		for (node = heap->mm_heapstart[region]; node < heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + MM_SIZEOF_NODE(node))) {
 			ASSERT(node->size);
 			/* Ignore the heap start checking, because there is a guard node in heap start */
 			if (node == heap->mm_heapstart[region]) {
@@ -199,13 +204,13 @@ static void fill_hash_table(struct mm_heap_s *heap, int *leak_cnt, int *broken_c
 				(*broken_cnt)++;
 				continue;
 			}
-			node_size = node->size;
-			if ((unsigned long)node + (unsigned long)SIZEOF_MM_ALLOCNODE == (unsigned long)g_node_info || 
-					(unsigned long)node + (unsigned long)SIZEOF_MM_ALLOCNODE == (unsigned long)g_hash_table) {
+			node_size = MM_SIZEOF_NODE(node);
+			if ((unsigned long)node + (unsigned long)MM_SIZEOF_ALLOCNODE == (unsigned long)g_node_info || 
+					(unsigned long)node + (unsigned long)MM_SIZEOF_ALLOCNODE == (unsigned long)g_hash_table) {
 				continue;
 			}
 			/* Check if the node corresponds to an allocated memory chunk */
-			if ((node->preceding & MM_ALLOC_BIT) != 0) {
+			if ((node->size & MM_ALLOC_BIT) != 0) {
 				g_node_info[*leak_cnt].node = node;
 				g_node_info[*leak_cnt].next = NULL;
 				node->memory_state = MM_MEMORY_STATE_LEAK;
@@ -214,7 +219,7 @@ static void fill_hash_table(struct mm_heap_s *heap, int *leak_cnt, int *broken_c
 			}
 		}
 	}
-	mm_givesemaphore(heap);
+	mm_unlock(heap);
 }
 
 static void search_addr(void *start_addr, void *end_addr, int *leak_cnt)
@@ -224,7 +229,7 @@ static void search_addr(void *start_addr, void *end_addr, int *leak_cnt)
 
 	/* Not to access over its region, subtract 0x04 from the end of the address. */
 	for (leak_chk = start_addr; leak_chk < end_addr - MEM_ACCESS_UNIT; leak_chk++) {
-		if (search_hash(*(unsigned long volatile *)leak_chk - (unsigned long)SIZEOF_MM_ALLOCNODE)) {
+		if (search_hash(*(unsigned long volatile *)leak_chk - (unsigned long)MM_SIZEOF_ALLOCNODE)) {
 			(*leak_cnt)--;
 		}
 	}
@@ -242,7 +247,7 @@ static void heap_check(struct mm_heap_s *heap, int checker_pid, int *leak_cnt)
 	exclude_top = ctcb->adj_stack_ptr;
 	exclude_bottom = ctcb->adj_stack_ptr - ctcb->adj_stack_size;
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	int region;
 #else
 #define region 0
@@ -250,20 +255,20 @@ static void heap_check(struct mm_heap_s *heap, int checker_pid, int *leak_cnt)
 
 	/* Visit each region */
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	for (region = 0; region < heap->mm_nregions; region++)
 #endif
 	{
-		for (visit_node = heap->mm_heapstart[region]; visit_node < heap->mm_heapend[region]; visit_node = (struct mm_allocnode_s *)((char *)visit_node + visit_node->size)) {
-			if ((visit_node->preceding & MM_ALLOC_BIT) != 0) {
-				if ((void *)((char *)visit_node + SIZEOF_MM_ALLOCNODE) == (void *)g_node_info) {
+		for (visit_node = heap->mm_heapstart[region]; visit_node < heap->mm_heapend[region]; visit_node = (struct mm_allocnode_s *)((char *)visit_node + MM_SIZEOF_NODE(visit_node))) {
+			if ((visit_node->size & MM_ALLOC_BIT) != 0) {
+				if ((void *)((char *)visit_node + MM_SIZEOF_ALLOCNODE) == (void *)g_node_info) {
 					continue;
 				}
-				for (leak_chk = (void *)visit_node; leak_chk < (void *)(((char *)visit_node) + visit_node->size); leak_chk++) {
+				for (leak_chk = (void *)visit_node; leak_chk < (void *)(((char *)visit_node) + MM_SIZEOF_NODE(visit_node)); leak_chk++) {
 					if ((leak_chk >= exclude_bottom && leak_chk <= exclude_top)) {
 						continue;
 					}
-					if (search_hash(*(unsigned long volatile *)leak_chk - (unsigned long)SIZEOF_MM_ALLOCNODE)) {
+					if (search_hash(*(unsigned long volatile *)leak_chk - (unsigned long)MM_SIZEOF_ALLOCNODE)) {
 						(*leak_cnt)--;
 					}
 				}
@@ -342,9 +347,9 @@ static void print_info(struct mm_heap_s *heap, int leak_cnt, int broken_cnt)
 		printf("Type   |    Addr    | Size(byte) |    Owner   | PID \n");
 		printf("---------------------------------------------------\n");
 
-		mm_takesemaphore(heap);
+		mm_lock(heap);
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 		int region;
 #else
 #define region 0
@@ -352,11 +357,11 @@ static void print_info(struct mm_heap_s *heap, int leak_cnt, int broken_cnt)
 
 		/* Visit each region */
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 		for (region = 0; region < heap->mm_nregions; region++)
 #endif
 		{
-			for (node = heap->mm_heapstart[region]; node <  heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + node->size)) {
+			for (node = heap->mm_heapstart[region]; node <  heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + MM_SIZEOF_NODE(node))) {
 				ASSERT(node->size);
 				if (node->memory_state == MM_MEMORY_STATE_LEAK) {
 					/* alloc_call_addr can be from kernel, app or common binary.
@@ -371,15 +376,15 @@ static void print_info(struct mm_heap_s *heap, int leak_cnt, int broken_cnt)
 						*/
 						pid = (-1) * pid;
 					}
-					printf("LEAK   | %10p |  %8d  | %10p | %d\n", (void *)((char *)node + SIZEOF_MM_ALLOCNODE), node->size - SIZEOF_MM_ALLOCNODE, owner_addr, pid);
-					print_mem_hex_dump((void *)((char *)node + SIZEOF_MM_ALLOCNODE), node->size - SIZEOF_MM_ALLOCNODE);
+					printf("LEAK   | %10p |  %8d  | %10p | %d\n", (void *)((char *)node + MM_SIZEOF_ALLOCNODE), MM_SIZEOF_NODE(node) - MM_SIZEOF_ALLOCNODE, owner_addr, pid);
+					print_mem_hex_dump((void *)((char *)node + MM_SIZEOF_ALLOCNODE), MM_SIZEOF_NODE(node) - MM_SIZEOF_ALLOCNODE);
 				} else if (node->memory_state == MM_MEMORY_STATE_BROKEN) {
 					printf("BROKEN | %p\n", node);
 				}
 			}
 		}
 
-		mm_givesemaphore(heap);
+		mm_unlock(heap);
 
 		printf("*** %d LEAKS, %d BROKENS.\n", leak_cnt, broken_cnt);
 	} else {
