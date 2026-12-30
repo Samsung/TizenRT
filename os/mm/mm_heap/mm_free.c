@@ -170,6 +170,9 @@ void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem, bool delay)
 
 	next = (FAR struct mm_freenode_s *)((FAR char *)node + nodesize);
 	DEBUGASSERT(MM_PREVNODE_IS_ALLOC(next));
+#ifdef CONFIG_DEBUG_MM_UAF
+	mm_uaf_verify(next);
+#endif
 	if (MM_NODE_IS_FREE(next)) {
 		FAR struct mm_allocnode_s *andbeyond;
 		size_t nextsize = MM_SIZEOF_NODE(next);
@@ -212,6 +215,9 @@ void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem, bool delay)
 		prev = (FAR struct mm_freenode_s *)
 		  ((FAR char *)node - node->preceding);
 		prevsize = MM_SIZEOF_NODE(prev);
+#ifdef CONFIG_DEBUG_MM_UAF
+		mm_uaf_verify(prev);
+#endif
 		DEBUGASSERT(MM_NODE_IS_FREE(prev) && node->preceding == prevsize);
 
 		/* Remove the node.  There must be a predecessor, but there may

@@ -448,9 +448,65 @@ static inline_function int mm_size2ndx(size_t size)
 	return flsl(size) - 1;
 }
 
+#ifdef CONFIG_DEBUG_MM_UAF
+/* Functions contained in mm_uaf.c (1-arg freenode-based API) */
+
+void mm_uaf_poison(FAR struct mm_freenode_s *node);
+void mm_uaf_verify(FAR struct mm_freenode_s *node);
+#else
+#  define mm_uaf_poison(node)   ((void)(node))
+#  define mm_uaf_verify(node)   ((void)(node))
+#endif
+
+#if defined(CONFIG_DEBUG_MM_UAF) || defined(CONFIG_DEBUG_MM_HEAPINFO)
+void mm_dump_node(FAR struct mm_allocnode_s *node, FAR char *node_type);
+void mm_dump_heap_region(uint32_t start, uint32_t end);
+void mm_dump_heap_free_node_list(struct mm_heap_s *heap);
+int heap_dbg(FAR const char *fmt, ...);
+
+/* abort_mode: TizenRT global, set while the system is aborting so that
+ * debug output can bypass syslog channel locking.  Old TizenRT declared
+ * it in <tinyara/mm/mm.h> and defined it strongly in the arch assert
+ * files; this NuttX port has no arch-level definition, so it is defined
+ * weakly in mm_heap_dbg.c and set on entry by os/kernel/misc/assert.c.
+ */
+extern bool abort_mode;
+
+/* This port has no dedicated low-level syslog channel; old TizenRT's
+ * syslog.h mapped lowvsyslog() onto vsyslog() in exactly that case.
+ */
+#define lowvsyslog(priority, fmt, ap)   vsyslog(priority, fmt, ap)
+#endif
+
+/* Heapinfo per-thread accounting (mm_heapinfo_utils.c).  Keep in sync
+ * with the definitions in mm_heapinfo_utils.c.
+ */
+
+void heapinfo_update_node(FAR struct mm_allocnode_s *node,
+                          mmaddress_t caller_retaddr);
+void heapinfo_add_size(FAR struct mm_heap_s *heap, int pid, mmsize_t size);
+void heapinfo_subtract_size(FAR struct mm_heap_s *heap, int pid,
+                            mmsize_t size);
+void heapinfo_update_total_size(FAR struct mm_heap_s *heap, ssize_t size,
+                                int pid);
+void heapinfo_set_pid(FAR void *address, pid_t pid);
+void heapinfo_set_caller_addr(FAR void *address, mmaddress_t addr);
+#endif
+
+/* mm_check_heap_corruption() is declared (int) in <tinyara/mm/mm.h>;
+ * mm_dump_heap_region()/mm_dump_heap_free_node_list()/heap_dbg() are
+ * defined in mm_heap_dbg.c with matching prototypes above.
+ */
+
 static inline_function void mm_addfreechunk(FAR struct mm_heap_s *heap,
                                             FAR struct mm_freenode_s *node)
 {
+#ifdef CONFIG_DEBUG_MM_UAF
+	/* Poison the data area of the chunk before it enters the free list.
+	 * node->size already holds its final value here.
+	 */
+	mm_uaf_poison(node);
+#endif
 	FAR struct mm_freenode_s *next;
 	FAR struct mm_freenode_s *prev;
 	size_t nodesize = MM_SIZEOF_NODE(node);
@@ -483,4 +539,3 @@ static inline_function void mm_addfreechunk(FAR struct mm_heap_s *heap,
 	}
 }
 
-#endif /* __MM_MM_HEAP_MM_H */

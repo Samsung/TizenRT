@@ -2433,7 +2433,7 @@ config DEBUG_MM_UAF
 	bool "Use-after-free detection option"
 	default n
 	---help---
-		Fill the data area of a chunk with the 0xA5A5A5A5 poison pattern when
+		Fill the data area of a chunk with the 0x5A5A5A5A poison pattern when
 		it is returned to the free list, and verify the pattern again when the
 		chunk is handed out by malloc. A mismatch means somebody wrote into
 		the chunk after it was freed (use-after-free).

@@ -225,6 +225,9 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 		if (MM_PREVNODE_IS_FREE(node)) {
 			FAR struct mm_freenode_s *prev =
 			  (FAR struct mm_freenode_s *)((FAR char *)node - node->preceding);
+#ifdef CONFIG_DEBUG_MM_UAF
+			mm_uaf_verify(prev);
+#endif
 
 			/* Remove the node.  There must be a predecessor, but there may
 			 * not be a successor node.
