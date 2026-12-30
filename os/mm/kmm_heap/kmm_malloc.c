@@ -67,7 +67,20 @@
 
 FAR void *kmm_malloc(size_t size)
 {
-	return mm_malloc(g_kmmheap, size);
+#ifdef CONFIG_SCHED_BACKTRACE
+	FAR void *mem = mm_malloc(g_kmmheap, size);
+#else
+	FAR void *mem = mm_malloc(g_kmmheap, size,
+	                          (mmaddress_t)__builtin_return_address(0));
+#endif
+
+#ifdef CONFIG_MM_MANAGE_ALLOCFAIL
+	if (mem == NULL) {
+		mm_manage_alloc_fail((FAR struct mm_heap_s *)KRN_HEAP, size, 0, MM_HEAP_TYPE_KERNEL, MM_ALLOCFAIL_CALLER);
+	}
+#endif
+
+	return mem;
 }
 
 #endif /* CONFIG_MM_KERNEL_HEAP */

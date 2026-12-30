@@ -816,6 +816,12 @@ static void reset_board(void)
  * Public Functions
  ****************************************************************************/
 
+/* TizenRT abort_mode: set while the system is aborting; declared in
+ * os/mm/mm_heap/mm.h, defined weakly in mm_heap_dbg.c.
+ */
+
+extern bool abort_mode;
+
 /****************************************************************************
  * Name: _assert
  ****************************************************************************/
@@ -833,6 +839,14 @@ void _assert(FAR const char *filename, int linenum,
 
 		reset_board(); /* Should not return. */
 	}
+
+	/* Mark the system as aborting (TizenRT abort_mode): mm heap debug
+	 * paths use it to bypass syslog channel locking while dumping
+	 * heap state during an abort.  Old TizenRT set this in the arch
+	 * assert handlers (e.g. armv7-m/up_assert.c).
+	 */
+
+	abort_mode = true;
 
 	flags = 0; /* suppress GCC warning */
 	if (os_ready) {

@@ -52,6 +52,7 @@
 /****************************************************************************
  * Included Files
  ****************************************************************************/
+
 #include <tinyara/config.h>
 #include <tinyara/sched.h>
 #include <tinyara/mm/mm.h>
@@ -64,20 +65,25 @@
 #include <fcntl.h>
 #include <errno.h>
 #endif
+#include <debug.h>
+#include "mm_heap/mm.h"
 
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
+
 #define HEAPINFO_INT INT16_MAX
 #define HEAPINFO_NONSCHED (INT16_MAX - 1)
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
+
 #ifdef CONFIG_WATCHDOG
 static inline int check_watchdog_state(int wd_fd, bool *is_watchdog_running)
 {
 	struct watchdog_status_s wd_status;
+
 	if (wd_fd < 0) {
 		mfdbg("Fail to open %s, errno %d\n", CONFIG_WATCHDOG_DEVPATH, get_errno());
 		return ERROR;
@@ -93,18 +99,19 @@ static inline int check_watchdog_state(int wd_fd, bool *is_watchdog_running)
 	return OK;
 }
 #endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
-
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 
 /****************************************************************************
- * Name: heapinfo_parse
+ * Name: heapinfo_parse_heap
  *
  * Description:
  *   This function walk through heap and displays alloc info.
  ****************************************************************************/
+
 void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 {
 	struct mm_allocnode_s *node;
@@ -122,7 +129,7 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 	pid_t nonsched_list[CONFIG_MAX_TASKS];
 	size_t nonsched_size[CONFIG_MAX_TASKS];
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	int region;
 #else
 #define region 0
@@ -135,7 +142,9 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 	FAR struct mm_freenode_s *fnode;
 #endif
 
+#ifdef CONFIG_MM_CHECK_CORRUPTION_ON_DUMP
 	ASSERT(mm_check_heap_corruption(heap) == OK);
+#endif
 
 #ifdef CONFIG_WATCHDOG
 	bool is_watchdog_running;
@@ -156,6 +165,7 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 #endif
 
 	/* initialize the heap, stack and nonsched resource */
+
 	nonsched_resource = 0;
 	heap_resource = 0;
 	stack_resource = 0;
@@ -166,14 +176,18 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 
 	/* Visit each region */
 
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	for (region = 0; region < heap->mm_nregions; region++)
 #endif
 	{
 		/* Visit each node in the region
-		 * Retake the semaphore for each region to reduce latencies
+		 * Retake the lock for each region to reduce latencies
 		 */
-		DEBUGASSERT(mm_takesemaphore(heap));
+
+		if (mm_lock(heap) < 0) {
+			mfdbg("Failed to lock heap\n");
+			return;
+		}
 
 		if (mode != HEAPINFO_SIMPLE) {
 			heap_dbg("****************************************************************\n");
@@ -181,22 +195,22 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 				region,
 				heap->mm_heapstart[region],
 				heap->mm_heapend[region],
-				(int)heap->mm_heapend[region] - (int)heap->mm_heapstart[region] + SIZEOF_MM_ALLOCNODE);
+				(int)heap->mm_heapend[region] - (int)heap->mm_heapstart[region] + MM_SIZEOF_ALLOCNODE);
 			heap_dbg("****************************************************************\n");
 			heap_dbg("  MemAddr |   Size   | Status |    Owner   |  Pid  |\n");
 			heap_dbg("----------|----------|--------|------------|-------|\n");
 		}
-
-		for (node = heap->mm_heapstart[region]; node < heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + node->size)) {
+for (node = heap->mm_heapstart[region]; node < heap->mm_heapend[region]; node = (struct mm_allocnode_s *)((char *)node + MM_SIZEOF_NODE(node))) {
 			ASSERT(node->size);
 
 			/* Check if the node corresponds to an allocated memory chunk */
-			if ((pid == HEAPINFO_PID_ALL || node->pid == pid) && (node->preceding & MM_ALLOC_BIT) != 0) {
+
+			if ((pid == HEAPINFO_PID_ALL || node->pid == pid) && MM_NODE_IS_ALLOC(node)) {
 				if (mode == HEAPINFO_DETAIL_ALL || mode == HEAPINFO_DETAIL_PID || mode == HEAPINFO_DETAIL_SPECIFIC_HEAP) {
 					if (node->pid >= 0) {
-						heap_dbg("0x%x | %8u |   %c    | 0x%8x | %3d   |\n", node, node->size, 'A', node->alloc_call_addr, node->pid);
+						heap_dbg("0x%x | %8u |   %c    | 0x%8x | %3d   |\n", node, MM_SIZEOF_NODE(node), 'A', (unsigned int)(uintptr_t)node->backtrace[0], node->pid);
 					} else {
-						heap_dbg("0x%x | %8u |   %c    | 0x%8x | %3d(S)|\n", node, node->size, 'A', node->alloc_call_addr, -(node->pid));
+						heap_dbg("0x%x | %8u |   %c    | 0x%8x | %3d(S)|\n", node, MM_SIZEOF_NODE(node), 'A', (unsigned int)(uintptr_t)node->backtrace[0], -(node->pid));
 					}
 				}
 
@@ -204,13 +218,13 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 				if (node->pid == HEAPINFO_INT && mode != HEAPINFO_SIMPLE) {
 					heap_dbg("INT Context\n");
 				} else if (node->pid < 0 && sched_getparam((-1) * (node->pid), &sched_data) != ERROR) {
-					stack_resource += node->size;
+					stack_resource += MM_SIZEOF_NODE(node);
 				} else if (sched_getparam(node->pid, &sched_data) == ERROR) {
 					nonsched_list[PIDHASH(node->pid)] = node->pid;
-					nonsched_size[PIDHASH(node->pid)] += node->size;
-					nonsched_resource += node->size;
+					nonsched_size[PIDHASH(node->pid)] += MM_SIZEOF_NODE(node);
+					nonsched_resource += MM_SIZEOF_NODE(node);
 				} else {
-					heap_resource += node->size;
+					heap_resource += MM_SIZEOF_NODE(node);
 				}
 #else
 				if (mode != HEAPINFO_SIMPLE) {
@@ -219,26 +233,29 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 #endif
 			} else {
 				ordblks++;
-				fordblks += node->size;
-				if (node->size > mxordblk) {
-					mxordblk = node->size;
+				fordblks += MM_SIZEOF_NODE(node);
+				if (MM_SIZEOF_NODE(node) > mxordblk) {
+					mxordblk = MM_SIZEOF_NODE(node);
 				}
+
 				if (mode == HEAPINFO_DETAIL_ALL || mode == HEAPINFO_DETAIL_FREE || mode == HEAPINFO_DETAIL_SPECIFIC_HEAP) {
-					heap_dbg("0x%x | %8d |   %c    |            |       |\n", node, node->size, 'F');
+					heap_dbg("0x%x | %8d |   %c    |            |       |\n", node, MM_SIZEOF_NODE(node), 'F');
 				}
 			}
+
 #ifdef CONFIG_WATCHDOG
 			/* Keep watchdog alive */
+
 			if (is_watchdog_running) {
 #ifdef CONFIG_MM_ASSERT_ON_FAIL
 				/* Anyway, it will reboot after printing the heap usage log.
-		 		 * Print as many logs as possible even if fail watchdog keepalive. */
+				 * Print as many logs as possible even if fail watchdog keepalive. */
 				(void)ioctl(wd_fd, WDIOC_KEEPALIVE, 0);
 #else
 				if (ioctl(wd_fd, WDIOC_KEEPALIVE, 0) != OK) {
 					mfdbg("Fail to watchdog keepalive, errno %d\n", get_errno());
 					mfdbg("It stops printing heap usage, to prevent watchdog reboot.\n");
-					mm_givesemaphore(heap);
+					mm_unlock(heap);
 					close(wd_fd);
 					return;
 				}
@@ -250,21 +267,21 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 		if (mode != HEAPINFO_SIMPLE) {
 			heap_dbg("** PID(S) in Pid column means that mem is used for stack of PID\n\n");
 		}
-		mm_givesemaphore(heap);
+
+		mm_unlock(heap);
 	}
 #undef region
-
-	heap_dbg("\n****************************************************************\n");
+heap_dbg("\n****************************************************************\n");
 	heap_dbg("     Summary of Heap Usages (Size in Bytes)\n");
 	heap_dbg("****************************************************************\n");
 	heap_size = heap->mm_heapsize;
 
 	heap_dbg("Total                           : %u (100%%)\n", heap_size);
-	heap_dbg("  - Allocated (Current / Peak)  : %u (%d%%) / %u (%d%%)\n",\
-		heap->total_alloc_size, (size_t)((uint64_t)(heap->total_alloc_size) * 100 / heap_size),\
+	heap_dbg("  - Allocated (Current / Peak)  : %u (%d%%) / %u (%d%%)\n",
+		heap->total_alloc_size, (size_t)((uint64_t)(heap->total_alloc_size) * 100 / heap_size),
 		heap->peak_alloc_size,  (size_t)((uint64_t)(heap->peak_alloc_size) * 100 / heap_size));
 	heap_dbg("  - Free (Current)              : %u (%d%%)\n", fordblks, (size_t)((uint64_t)fordblks * 100 / heap_size));
-	heap_dbg("  - Reserved                    : %u\n", SIZEOF_MM_ALLOCNODE * 2);
+	heap_dbg("  - Reserved                    : %u\n", MM_SIZEOF_ALLOCNODE * 2);
 
 	heap_dbg("\n****************************************************************\n");
 	heap_dbg("     Details of Heap Usages (Size in Bytes)\n");
@@ -277,8 +294,12 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 	heap_dbg("     . by Dead Threads (*) (1)        : %u\n", nonsched_resource);
 	heap_dbg("     . by Alive Threads\n");
 	heap_dbg("        - Sum of \"STACK\"(**) (2)      : %u\n", stack_resource);
-	heap_dbg("        - Sum of \"CURR_HEAP\" (3)      : %u\n", heap_resource - SIZEOF_MM_ALLOCNODE);	// Because of above for loop (node < heap->mm_heapend[region];),
-													// one of SIZEOF_MM_ALLOCNODE is subtracted.
+
+	/* One MM_SIZEOF_ALLOCNODE belongs to the region head node, subtracted
+	 * here to keep the accounting consistent with the walk above. */
+
+	heap_dbg("        - Sum of \"CURR_HEAP\" (3)      : %u\n", heap_resource - MM_SIZEOF_ALLOCNODE);
+
 	heap_dbg("** NOTE **\n");
 	heap_dbg("(*)  Alive allocation by dead threads might be used by others or might be a leakage.\n");
 	heap_dbg("(**) Only Idle task has a separate stack region,\n");
@@ -287,16 +308,19 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 #ifdef CONFIG_DEBUG_CHECK_FRAGMENTATION
 	heap_dbg("\nAvailable fragmented memory segments in heap memory\n");
 
-	DEBUGVERIFY(mm_takesemaphore(heap));
+	if (mm_lock(heap) < 0) {
+		mfdbg("Failed to lock heap\n");
+		return;
+	}
 
 	for (ndx = 0; ndx < MM_NNODES; ++ndx) {
 		for (fnode = heap->mm_nodelist[ndx].flink; fnode && fnode->size; fnode = fnode->flink) {
 			++nodelist_cnt[ndx];
-			nodelist_size[ndx] += fnode->size;
+			nodelist_size[ndx] += MM_SIZEOF_NODE(fnode);
 		}
 	}
 
-	mm_givesemaphore(heap);
+	mm_unlock(heap);
 
 	for (ndx = 0; ndx < MM_NNODES; ++ndx) {
 		heap_dbg("Nodelist[%d] ranging [%u, %u] : num %d, size %u [Bytes]\n", ndx, ((ndx > 0 ? (1 << (ndx + MM_MIN_SHIFT)) : 0) + 1), 1 << (ndx + MM_MIN_SHIFT + 1), nodelist_cnt[ndx], nodelist_size[ndx]);
@@ -313,11 +337,13 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 			}
 		}
 	}
+
 #ifdef CONFIG_WATCHDOG
 	if (is_watchdog_running) {
 		close(wd_fd);
 	}
 #endif
+
 	return;
 }
 #endif

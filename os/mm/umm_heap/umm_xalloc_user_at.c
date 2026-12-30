@@ -49,12 +49,12 @@ void *calloc_user_at(struct mm_heap_s *heap, size_t n, size_t elem_size)
 		return NULL;
 	}
 
-	mmaddress_t caller_retaddr = NULL;	/* for generalising the call to mm_calloc api */
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-	caller_retaddr = GET_RETURN_ADDRESS();
+#ifdef CONFIG_SCHED_BACKTRACE
+	return mm_calloc(heap, n, elem_size);
+#else
+	return mm_calloc(heap, n, elem_size,
+	                 (mmaddress_t)__builtin_return_address(0));
 #endif
-
-	return mm_calloc(heap, n, elem_size, caller_retaddr);
 }
 
 /************************************************************************
@@ -73,12 +73,12 @@ void *memalign_user_at(struct mm_heap_s *heap, size_t alignment, size_t size)
 		return NULL;
 	}
 
-	mmaddress_t caller_retaddr = NULL;	/* for generalising the call to mm_memalign api */
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-	caller_retaddr = GET_RETURN_ADDRESS();
+#ifdef CONFIG_SCHED_BACKTRACE
+	return mm_memalign(heap, alignment, size);
+#else
+	return mm_memalign(heap, alignment, size,
+	                   (mmaddress_t)__builtin_return_address(0));
 #endif
-
-	return mm_memalign(heap, alignment, size, caller_retaddr);
 }
 
 /************************************************************************
@@ -104,12 +104,12 @@ void *malloc_user_at(struct mm_heap_s *heap, size_t size)
 		return NULL;
 	}
 
-	mmaddress_t caller_retaddr = NULL;	/* for generalising the call to mm_malloc api */
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-	caller_retaddr = GET_RETURN_ADDRESS();
+#ifdef CONFIG_SCHED_BACKTRACE
+	return mm_malloc(heap, size);
+#else
+	return mm_malloc(heap, size,
+	                 (mmaddress_t)__builtin_return_address(0));
 #endif
-
-	return mm_malloc(heap, size, caller_retaddr);
 }
 
 /************************************************************************
@@ -128,12 +128,12 @@ void *realloc_user_at(struct mm_heap_s *heap, void *oldmem, size_t newsize)
 		return NULL;
 	}
 
-	mmaddress_t caller_retaddr = NULL;	/* for generalising the call to mm_realloc api */
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-	caller_retaddr = GET_RETURN_ADDRESS();
+#ifdef CONFIG_SCHED_BACKTRACE
+	return mm_realloc(heap, oldmem, newsize);
+#else
+	return mm_realloc(heap, oldmem, newsize,
+	                  (mmaddress_t)__builtin_return_address(0));
 #endif
-
-	return mm_realloc(heap, oldmem, newsize, caller_retaddr);
 }
 
 /************************************************************************
@@ -152,10 +152,10 @@ void *zalloc_user_at(struct mm_heap_s *heap, size_t size)
 		return NULL;
 	}
 
-	mmaddress_t caller_retaddr = NULL;	/* for generalising the call to mm_zalloc api */
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
-	caller_retaddr = GET_RETURN_ADDRESS();
+#ifdef CONFIG_SCHED_BACKTRACE
+	return mm_zalloc(heap, size);
+#else
+	return mm_zalloc(heap, size,
+	                 (mmaddress_t)__builtin_return_address(0));
 #endif
-
-	return mm_zalloc(heap, size, caller_retaddr);
 }

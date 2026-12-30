@@ -89,13 +89,26 @@ FAR void *calloc(size_t n, size_t elem_size)
 #else
 	/* Use mm_calloc() because it implements the clear */
 
-	FAR void *mem = mm_calloc(USR_HEAP, n, elem_size);
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
+	FAR void *mem;
+
+	if (heap == NULL) {
+		set_errno(ENOMEM);
+		return NULL;
+	}
+
+#ifdef CONFIG_SCHED_BACKTRACE
+	mem = mm_calloc(heap, n, elem_size);
+#else
+	mem = mm_calloc(heap, n, elem_size,
+	                (mmaddress_t)__builtin_return_address(0));
+#endif
 
 	if (mem == NULL) {
 		set_errno(ENOMEM);
 	} else {
-		mm_notify_pressure(mm_heapfree(USR_HEAP),
-		                   mm_heapfree_largest(USR_HEAP));
+		mm_notify_pressure(mm_heapfree(heap),
+		                   mm_heapfree_largest(heap));
 	}
 
 	return mem;

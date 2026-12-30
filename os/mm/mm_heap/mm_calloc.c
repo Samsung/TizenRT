@@ -57,7 +57,12 @@
  *
  ****************************************************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_calloc(FAR struct mm_heap_s *heap, size_t n, size_t elem_size)
+#else
+FAR void *mm_calloc(FAR struct mm_heap_s *heap, size_t n, size_t elem_size,
+                    mmaddress_t caller_retaddr)
+#endif
 {
 	FAR void *mem = NULL;
 
@@ -72,7 +77,11 @@ FAR void *mm_calloc(FAR struct mm_heap_s *heap, size_t n, size_t elem_size)
 	 */
 
 	if (elem_size == 0 || n <= (SIZE_MAX / elem_size)) {
+#ifdef CONFIG_SCHED_BACKTRACE
 		mem = mm_zalloc(heap, n * elem_size);
+#else
+		mem = mm_zalloc(heap, n * elem_size, caller_retaddr);
+#endif
 	}
 
 	return mem;

@@ -90,7 +90,12 @@ FAR void *memalign(size_t alignment, size_t size)
 	 */
 
 	do {
+#ifdef CONFIG_SCHED_BACKTRACE
 		mem = mm_memalign(USR_HEAP, alignment, size);
+#else
+		mem = mm_memalign(USR_HEAP, alignment, size,
+		                  (mmaddress_t)__builtin_return_address(0));
+#endif
 		if (!mem) {
 			brkaddr = sbrk(size < 1 ? 1 : size);
 			if (brkaddr == (FAR void *)-1) {
@@ -102,13 +107,27 @@ FAR void *memalign(size_t alignment, size_t size)
 	return mem;
 #else
 	FAR void *ret;
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
 
-	ret = mm_memalign(USR_HEAP, alignment, size);
+	if (heap == NULL) {
+		set_errno(ENOMEM);
+		return NULL;
+	}
+
+#ifdef CONFIG_SCHED_BACKTRACE
+	ret = mm_memalign(heap, alignment, size);
+#else
+	ret = mm_memalign(heap, alignment, size,
+	                  (mmaddress_t)__builtin_return_address(0));
+#endif
 	if (ret == NULL) {
+#ifdef CONFIG_MM_MANAGE_ALLOCFAIL
+		mm_manage_alloc_fail(heap, size, alignment, MM_HEAP_TYPE_USER, MM_ALLOCFAIL_CALLER);
+#endif
 		set_errno(ENOMEM);
 	} else {
-		mm_notify_pressure(mm_heapfree(USR_HEAP),
-		                   mm_heapfree_largest(USR_HEAP));
+		mm_notify_pressure(mm_heapfree(heap),
+		                   mm_heapfree_largest(heap));
 	}
 
 	return ret;

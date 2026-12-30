@@ -261,7 +261,13 @@ void mm_memdump(FAR struct mm_heap_s *heap,
 			name = "ALL";
 		} else {
 			name = "Unknown";
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+			/* User copy: no tcb access; stays on the "Unknown"
+			 * path which the dump below already handles.
+			 */
+
 			tcb  = nxsched_get_tcb(pid);
+#endif
 		}
 
 		if (tcb == NULL) {

@@ -56,5 +56,11 @@
 #undef malloc_size
 size_t malloc_size(FAR void *mem)
 {
-	return mm_malloc_size(USR_HEAP, mem);
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
+
+	if (heap == NULL) {
+		return 0;
+	}
+
+	return mm_malloc_size(heap, mem);
 }

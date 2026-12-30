@@ -159,6 +159,42 @@ int nxtask_init(FAR struct tcb_s *tcb, const char *name, int priority,
 
 	nxtask_setup_name(tcb, name);
 
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED)
+	/* Legacy TizenRT binary-separation model: every EL0 task carries the
+	 * heap of its binary in tcb->uheap (legacy rtcb/newtcb stamping in
+	 * exec_module()).  Inherit the creator's heap; tasks spawned by
+	 * kernel tasks (loader, init) take the common binary's heap so that
+	 * their stack and libc allocations land in PL0-accessible memory.
+	 * The creator's uheap is temporarily set to the inherited value so
+	 * that the stack allocation below (kumm_memalign runs in the
+	 * creator's context) targets the same heap. */
+
+#ifdef CONFIG_SUPPORT_COMMON_BINARY
+	FAR void *binfmt_default_uheap(void);
+#endif
+
+	FAR struct tcb_s *rtcb = this_task();
+	FAR void *save_uheap = NULL;
+	bool uheap_stamped = false;
+
+	if (ttype != TCB_FLAG_TTYPE_KERNEL && tcb->uheap == NULL) {
+		tcb->uheap = (rtcb != NULL) ? rtcb->uheap : NULL;
+		if (tcb->uheap == NULL) {
+#ifdef CONFIG_SUPPORT_COMMON_BINARY
+			tcb->uheap = binfmt_default_uheap();
+#else
+			tcb->uheap = NULL;
+#endif
+		}
+	}
+
+	if (tcb->uheap != NULL && rtcb != NULL && rtcb != tcb) {
+		save_uheap     = rtcb->uheap;
+		rtcb->uheap    = tcb->uheap;
+		uheap_stamped  = true;
+	}
+#endif
+
 	if (stack) {
 		/* Use pre-allocated stack */
 
@@ -168,6 +204,12 @@ int nxtask_init(FAR struct tcb_s *tcb, const char *name, int priority,
 
 		ret = up_create_stack(tcb, stack_size, ttype);
 	}
+
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED)
+	if (uheap_stamped) {
+		rtcb->uheap = save_uheap;
+	}
+#endif
 
 	if (ret < OK) {
 		goto errout_with_group;

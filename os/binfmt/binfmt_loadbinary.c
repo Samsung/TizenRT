@@ -51,6 +51,27 @@ struct binary_s *g_lib_binp;
 uint32_t *g_umm_app_id;
 #endif
 
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED) && \
+	defined(CONFIG_BINARY_MANAGER) && defined(CONFIG_SUPPORT_COMMON_BINARY)
+/****************************************************************************
+ * Name: binfmt_default_uheap
+ *
+ * Description:
+ *   Heap to attach to EL0 tasks that are spawned by kernel tasks (which
+ *   have no binary heap of their own): the common binary's heap, the
+ *   first user binary loaded.  Its memory is PL0-accessible, so stacks
+ *   and libc allocations taken from it remain usable at EL0.
+ *
+ ****************************************************************************/
+
+extern struct binary_s *g_lib_binp;
+
+FAR void *binfmt_default_uheap(void)
+{
+	return (g_lib_binp != NULL) ? (FAR void *)g_lib_binp->uheap : NULL;
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -195,6 +216,49 @@ int load_binary(int binary_idx, FAR const char *filename, load_attr_t *load_attr
 #ifdef CONFIG_SUPPORT_COMMON_BINARY
 	if (bin->islibrary) {
 		g_umm_app_id = (uint32_t *)(bin->sections[BIN_DATA] + 4);
+
+		/* Publish the userspace_s header of the common binary (located
+		 * right after the reserved LONG(0) word at the start of its
+		 * .text) so that the kernel can route new user tasks through
+		 * the user-side task_startup wrapper (see SYS_task_start in
+		 * arm_syscall.c). */
+
+		g_lib_userspace =
+		  (FAR const struct userspace_s *)(uintptr_t)(bin->sections[BIN_TEXT] + 4);
+
+		/* Initialize the common binary's own heap (TD-INIT-06).  The
+		 * common library never goes through exec_module(), so the heap
+		 * object must be placed at the start of the BIN_HEAP section
+		 * and its pointer stored in the first word of the binary's
+		 * .data (the .us_heap slot = the user libc's g_mmheap).
+		 * Without this the first user-mode malloc() dereferences a
+		 * NULL heap pointer. */
+
+		if (bin->sections[BIN_HEAP] != 0) {
+			struct mm_heap_config_s heapcfg;
+
+			memset(&heapcfg, 0, sizeof(heapcfg));
+			heapcfg.name  = BM_CMNLIB_NAME;
+			heapcfg.start =
+			  (FAR void *)(uintptr_t)bin->sections[BIN_HEAP];
+			heapcfg.size  = bin->sizes[BIN_HEAP];
+
+			bin->uheap = mm_initialize_heap(&heapcfg);
+			if (bin->uheap == NULL) {
+				berr("ERROR: Failed to init common heap\n");
+				errcode = -ENOMEM;
+				goto errout_with_bin;
+			}
+
+			*(FAR uint32_t *)(bin->sections[BIN_DATA]) =
+			  (uint32_t)(uintptr_t)bin->uheap;
+
+			/* Register with the app-heap registry under the common
+			 * binary name so 'heapinfo -a' can dump it (legacy
+			 * mm_add_app_heap_list() contract). */
+
+			mm_add_app_heap_list(bin->uheap, (FAR char *)BM_CMNLIB_NAME);
+		}
 
 		/* Update binary table */
 		BIN_STATE(binary_idx) = BINARY_RUNNING;

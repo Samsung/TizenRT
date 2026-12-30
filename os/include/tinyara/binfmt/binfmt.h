@@ -262,6 +262,13 @@ int exec_module(FAR struct binary_s *binp,
                 FAR const posix_spawnattr_t *attr,
                 bool spawn);
 
+#ifdef CONFIG_APP_BINARY_SEPARATION
+/* Heap for EL0 tasks created directly by kernel tasks (see
+ * binfmt_loadbinary.c). */
+
+FAR void *binfmt_default_uheap(void);
+#endif
+
 /****************************************************************************
  * Name: exec
  *

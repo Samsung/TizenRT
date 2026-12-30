@@ -52,13 +52,40 @@
 /****************************************************************************
  * Included Files
  ****************************************************************************/
+
 #include <tinyara/config.h>
 #include <unistd.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <debug.h>
 #include <tinyara/sched.h>
 #include <tinyara/arch.h>
 #include <tinyara/mm/mm.h>
+
+#include "mm_heap/mm.h"
+
+/****************************************************************************
+ * Pre-processor Definitions
+ ****************************************************************************/
+
+/* pid recorded on allocations made in interrupt context
+ * (kept in sync with mm_heapinfo_parse_heap.c)
+ */
+
+#define HEAPINFO_INT        INT16_MAX
+
+/* Backtrace frames to skip when deriving the malloc caller address:
+ * up_backtrace() internal frames + this helper + heapinfo_update_node()
+ * + the mm_* allocator entry it is called from.  Mirrors the skip used
+ * by MM_ADD_BACKTRACE() (which is called directly from mm_malloc), +1.
+ */
+
+//#ifdef CONFIG_MM_BACKTRACE_SKIP
+#if defined(CONFIG_MM_BACKTRACE_SKIP)
+#  define HEAPINFO_BT_SKIP  (CONFIG_MM_BACKTRACE_SKIP + 1)
+#else
+#  define HEAPINFO_BT_SKIP  7
+#endif
 
 /****************************************************************************
  * Name: heapinfo_add_size
@@ -104,31 +131,99 @@ void heapinfo_subtract_size(struct mm_heap_s *heap, pid_t pid, mmsize_t size)
  * Description:
  * Calculate the total allocated size and update the peak allocated size for heap
  ****************************************************************************/
-void heapinfo_update_total_size(struct mm_heap_s *heap, mmsize_t size, pid_t pid)
+void heapinfo_update_total_size(struct mm_heap_s *heap, ssize_t size, pid_t pid)
 {
 	DEBUGASSERT(heap);
-	heap->total_alloc_size += size;
+
+	if (size >= 0) {
+		heap->total_alloc_size += (size_t)size;
+	} else {
+		heap->total_alloc_size -= (size_t)(-size);
+	}
+
 	if (heap->peak_alloc_size < heap->total_alloc_size) {
 		heap->peak_alloc_size = heap->total_alloc_size;
 	}
 #ifdef CONFIG_HEAPINFO_USER_GROUP
-	heapinfo_update_group(size, pid);
+	heapinfo_update_group((mmsize_t)size, pid);
 #endif
 }
+
+/****************************************************************************
+ * Name: heapinfo_get_caller_addr
+ *
+ * Description:
+ * Derive the caller's return address with the arch backtracer
+ * (sched_backtrace() -> up_backtrace(), the same facility that
+ * MM_ADD_BACKTRACE() uses).  Returns 0 when unavailable.
+ ****************************************************************************/
+
+mmaddress_t heapinfo_get_caller_addr(void)
+{
+#ifdef CONFIG_SCHED_BACKTRACE
+	FAR void *buffer[1];
+
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+	if (up_interrupt_context()) {
+		return 0;
+	}
+
+	if (sched_backtrace(_SCHED_GETTID(), buffer, 1, HEAPINFO_BT_SKIP) == 1) {
+		return (mmaddress_t)buffer[0];
+	}
+#else
+	/* User-binary copy (EL0): sched_backtrace() is kernel-internal and
+	 * not linkable here; heapinfo_update_node() falls back to the
+	 * caller_retaddr handed down by the allocator wrappers.
+	 */
+#endif
+	UNUSED(buffer);
+
+	return 0;
+#else
+	/* No backtracer: the caller address must be supplied explicitly
+	 * through the trailing caller_retaddr parameter of the allocator
+	 * API (old TizenRT style).
+	 */
+
+	return 0;
+#endif
+}
+
 /****************************************************************************
  * Name: heapinfo_update_node
  *
  * Description:
- * Adds pid and malloc caller return address to mem chunk
+ * Adds pid and malloc caller return address to mem chunk.
+ * With CONFIG_SCHED_BACKTRACE the allocator API keeps the 2-argument
+ * NuttX signatures and caller_retaddr is 0, so the caller address is
+ * derived from the call stack via up_backtrace().  Without it the
+ * allocator API carries the old TizenRT trailing 'caller_retaddr'
+ * argument (captured with __builtin_return_address(0) in
+ * malloc()/kmm_malloc()/... and passed down through
+ * mm_malloc()/mm_memalign()/...), which is recorded here directly.
  ****************************************************************************/
 void heapinfo_update_node(FAR struct mm_allocnode_s *node, mmaddress_t caller_retaddr)
 {
 	DEBUGASSERT(node);
-	node->alloc_call_addr = caller_retaddr;
-	node->memory_state = MM_MEMORY_STATE_UNUSED;
-	node->pid = getpid();
-}
 
+	node->backtrace[0] = caller_retaddr != 0 ? caller_retaddr :
+	                        heapinfo_get_caller_addr();
+	node->memory_state = MM_MEMORY_STATE_UNUSED;
+
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+	/* up_interrupt_context() reads privileged TPIDRPRW and is undefined at
+	 * EL0 (user-binary copy of this library); a user task is never in
+	 * interrupt context, so it is omitted from the user build.
+	 */
+	if (up_interrupt_context()) {
+		node->pid = HEAPINFO_INT;
+	} else
+#endif
+	{
+		node->pid = _SCHED_GETTID();
+	}
+}
 /****************************************************************************
  * Name: heapinfo_set_pid
  *
@@ -146,26 +241,31 @@ void heapinfo_set_pid(void *address, pid_t pid)
 
 	heap = mm_get_heap(address);
 	if (heap) {
-		node = (struct mm_allocnode_s *)((char *)address - SIZEOF_MM_ALLOCNODE);
-		DEBUGASSERT(mm_takesemaphore(heap));
-		
+		node = (struct mm_allocnode_s *)((char *)address - MM_SIZEOF_ALLOCNODE);
+		if (mm_lock(heap) < 0) {
+			mdbg("Failed to lock heap for pid. addr:%p\n", address);
+			return;
+		}
+
 		old_pid = node->pid;
 		if (old_pid != pid) {
 			/* Subtract from old PID's accounting */
-			heapinfo_subtract_size(heap, old_pid, node->size);
-			heapinfo_update_total_size(heap, (-1) * node->size, old_pid);
-			
+			heapinfo_subtract_size(heap, old_pid, MM_SIZEOF_NODE(node));
+			heapinfo_update_total_size(heap, -(ssize_t)MM_SIZEOF_NODE(node),
+			                           old_pid);
+
 			/* Update node PID */
 			node->pid = pid;
-			
+
 			/* Add to new PID's accounting */
-			heapinfo_add_size(heap, pid, node->size);
-			heapinfo_update_total_size(heap, node->size, pid);
+			heapinfo_add_size(heap, pid, MM_SIZEOF_NODE(node));
+			heapinfo_update_total_size(heap, (ssize_t)MM_SIZEOF_NODE(node),
+			                           pid);
 		}
-		
-		mm_givesemaphore(heap);
+
+		mm_unlock(heap);
 	} else {
-		mdbg("Failed to set pid, heap not found. addr:%x\n", address);
+		mdbg("Failed to set pid, heap not found. addr:%p\n", address);
 	}
 }
 
@@ -183,16 +283,19 @@ void heapinfo_set_caller_addr(void *address, mmaddress_t caller_retaddr)
 
 	heap = mm_get_heap(address);
 	if (heap) {
-		node = (struct mm_allocnode_s *)((char *)address - SIZEOF_MM_ALLOCNODE);
-		DEBUGASSERT(mm_takesemaphore(heap));
+		node = (struct mm_allocnode_s *)((char *)address - MM_SIZEOF_ALLOCNODE);
+		if (mm_lock(heap) < 0) {
+			mdbg("Failed to lock heap for caller addr. addr:%p\n", address);
+			return;
+		}
+
 		heapinfo_update_node(node, caller_retaddr);
-		mm_givesemaphore(heap);
+		mm_unlock(heap);
 	} else {
-		mdbg("Failed to set caller address, heap not found. addr:%x\n", address);
+		mdbg("Failed to set caller address, heap not found. addr:%p\n", address);
 	}
 
 }
-
 /****************************************************************************
  * Name: heapinfo_set_stack_node
  *
@@ -204,7 +307,7 @@ void heapinfo_set_stack_node(void *stack_ptr, pid_t pid)
 {
 	struct mm_allocnode_s *node;
 
-	node = (struct mm_allocnode_s *)(stack_ptr - SIZEOF_MM_ALLOCNODE);
+	node = (struct mm_allocnode_s *)((FAR char *)stack_ptr - MM_SIZEOF_ALLOCNODE);
 
 	DEBUGASSERT(node && pid > 0);
 	node->pid = (-1) * (pid);
@@ -224,11 +327,11 @@ void heapinfo_exclude_stacksize(void *stack_ptr)
 	if (heap == NULL) {
 		return;
 	}
-	node = (struct mm_allocnode_s *)(stack_ptr - SIZEOF_MM_ALLOCNODE);
+	node = (struct mm_allocnode_s *)((FAR char *)stack_ptr - MM_SIZEOF_ALLOCNODE);
 
 	DEBUGASSERT(node);
 	hash_pid = PIDHASH(node->pid);
-	heap->alloc_list[hash_pid].curr_alloc_size -= node->size;
+	heap->alloc_list[hash_pid].curr_alloc_size -= MM_SIZEOF_NODE(node);
 #ifdef CONFIG_HEAPINFO_USER_GROUP
 	int check_idx;
 	int group_num;
@@ -236,7 +339,7 @@ void heapinfo_exclude_stacksize(void *stack_ptr)
 	for (check_idx = 0; check_idx <= heapinfo_max_group; check_idx++) {
 		if (node->pid == group_info[check_idx].pid) {
 			group_num = group_info[check_idx].group;
-			heapinfo_group[group_num].curr_size -= node->size;
+			heapinfo_group[group_num].curr_size -= MM_SIZEOF_NODE(node);
 			break;
 		}
 	}
@@ -252,13 +355,35 @@ void heapinfo_exclude_stacksize(void *stack_ptr)
 void heapinfo_peak_init(struct mm_heap_s *heap)
 {
 	int tcb_idx;
-	int heap_idx;
 
 	DEBUGASSERT(heap);
-	for (heap_idx = 0; heap_idx < CONFIG_KMM_NHEAPS; heap_idx++) {
-		for (tcb_idx = 0; tcb_idx < CONFIG_MAX_TASKS; tcb_idx++) {
-			heap[heap_idx].alloc_list[tcb_idx].peak_alloc_size = 0;
-		}
+
+	/* NuttX keeps a single user heap and a single kernel heap; this runs
+	 * once per heap, there is no CONFIG_KMM_NHEAPS array to walk.
+	 */
+
+	for (tcb_idx = 0; tcb_idx < CONFIG_MAX_TASKS; tcb_idx++) {
+		heap->alloc_list[tcb_idx].peak_alloc_size = 0;
+	}
+}
+
+/************************************************************************
+ * Name: heapinfo_reset_peak
+ *
+ * Description:
+ *   Reset the heap-wide and per-pid peak allocation counters to zero.
+ *   This is the HEAPINFO_INIT_PEAK service used by the mminfo driver;
+ *   the heap internals must not be poked directly from driver code.
+ ************************************************************************/
+
+void heapinfo_reset_peak(struct mm_heap_s *heap)
+{
+	DEBUGASSERT(heap);
+
+	if (mm_lock(heap) == 0) {
+		heapinfo_peak_init(heap);
+		heap->peak_alloc_size = 0;
+		mm_unlock(heap);
 	}
 }
 
@@ -281,34 +406,84 @@ void heapinfo_dealloc_tcbinfo(void *address, pid_t pid)
 }
 
 /************************************************************************
+ * Name: mm_get_task_heap_usage
+ *
+ * Description:
+ *   Sum the per-pid allocation accounting of a task across the internal
+ *   heaps.  In the flat build the task's malloc() memory is accounted in
+ *   the user heap (USR_HEAP) while its stack and kernel-side allocations
+ *   are accounted in the kernel heap (KRN_HEAP); procfs 'stat' uses this
+ *   to feed the heapinfo "by Alive Threads" table.
+ *   Returns 0 when at least one heap holds a live record for pid,
+ *   -1 otherwise.
+ ************************************************************************/
+int mm_get_task_heap_usage(pid_t pid, FAR size_t *curr, FAR size_t *peak)
+{
+	FAR struct mm_heap_s *heap;
+	pid_t hash_pid;
+	bool found = false;
+
+	*curr = 0;
+	*peak = 0;
+
+	hash_pid = PIDHASH(pid);
+
+	heap = (FAR struct mm_heap_s *)USR_HEAP;
+	if (heap != NULL && heap->alloc_list[hash_pid].pid == pid) {
+		*curr += heap->alloc_list[hash_pid].curr_alloc_size;
+		*peak += heap->alloc_list[hash_pid].peak_alloc_size;
+		found = true;
+	}
+
+#ifdef CONFIG_MM_KERNEL_HEAP
+	heap = (FAR struct mm_heap_s *)KRN_HEAP;
+	if (heap != NULL && heap->alloc_list[hash_pid].pid == pid) {
+		*curr += heap->alloc_list[hash_pid].curr_alloc_size;
+		*peak += heap->alloc_list[hash_pid].peak_alloc_size;
+		found = true;
+	}
+#endif
+
+	return found ? 0 : -1;
+}
+
+/************************************************************************
  * Name: heapinfo_dump_heap
  *
  * Description: Print the hex value contents of heap.
  ************************************************************************/
 void heapinfo_dump_heap(struct mm_heap_s *heap)
 {
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	int region;
 #else
 #define region 0
 #endif
-#if CONFIG_KMM_REGIONS > 1
+#if CONFIG_MM_REGIONS > 1
 	for (region = 0; region < heap->mm_nregions; region++)
 #endif
 	{
+		bool locked = false;
+		bool dump = true;
+
 #if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
-		if (!abort_mode && !up_interrupt_context())
+		if (!up_interrupt_context())
 #endif
 		{
-			DEBUGASSERT(mm_takesemaphore(heap));
+			if (mm_lock(heap) < 0) {
+				mdbg("Failed to lock heap for dump\n");
+				dump = false;
+			} else {
+				locked = true;
+			}
 		}
 
-		mm_dump_heap_region((uint32_t)(heap->mm_heapstart[region]), (uint32_t)(heap->mm_heapend[region]) + SIZEOF_MM_ALLOCNODE);
-#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
-		if (!abort_mode && !up_interrupt_context())
-#endif
-		{
-			mm_givesemaphore(heap);
+		if (dump) {
+			mm_dump_heap_region((uint32_t)(heap->mm_heapstart[region]), (uint32_t)(heap->mm_heapend[region]) + MM_SIZEOF_ALLOCNODE);
+		}
+
+		if (locked) {
+			mm_unlock(heap);
 		}
 	}
 }

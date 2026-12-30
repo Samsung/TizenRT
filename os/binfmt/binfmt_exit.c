@@ -90,6 +90,20 @@ int binfmt_exit(FAR struct binary_s *bin)
 		berr("ERROR: unload_module() failed: %d\n", ret);
 	}
 
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Unregister the binary's private heap from the kernel app-heap
+	 * registry before its memory goes away (legacy TizenRT
+	 * mm_disable/remove_app_heap_list contract), so that heapinfo
+	 * never walks a stale heap node.
+	 */
+
+	if (bin->uheap != NULL) {
+		mm_disable_app_heap_list(bin->uheap);
+		mm_remove_app_heap_list(bin->uheap);
+		bin->uheap = NULL;
+	}
+#endif
+
 	/* Free the load structure */
 
 	kmm_free(bin);

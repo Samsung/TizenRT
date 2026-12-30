@@ -90,6 +90,10 @@
 #  include <sys/mount.h>
 #endif
 
+#ifdef CONFIG_MMINFO
+#  include <tinyara/mminfo.h>
+#endif
+
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
@@ -610,6 +614,14 @@ int nx_bringup(void)
 	 * This should always be the first thread started because it may have to
 	 * resolve page faults in other threads
 	 */
+
+	#ifdef CONFIG_MMINFO
+	/* Register /dev/mminfo, the control device used by the heapinfo command
+	 * (must exist before the shell/applications try to open it).
+	 */
+
+	mminfo_register();
+#endif
 
 	nx_pgworker();
 

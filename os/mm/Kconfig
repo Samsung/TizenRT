@@ -52,6 +52,28 @@ config MM_KERNEL_HEAP
 		up_allocate_kheap() interface may chose to ignore this setting if it
 		has a more appropriate heap allocation strategy.
 
+config MM_KERNEL_HEAP_ENABLED
+	bool "Kernel heap facility (TizenRT kernel-heap semantics)"
+	default y
+	---help---
+		This option carries the OLD TizenRT meaning of MM_KERNEL_HEAP, kept
+		under its own name so that the NuttX option above keeps its own,
+		different meaning.
+
+		Enabled: the kernel-heap facilities ported from TizenRT are built -
+		the kmm_get_baseheap() / kmm_get_heap() / kmm_get_heap_with_index()
+		/ kmm_get_index_of_heap() accessors, the
+		kmm_get_largest_freenode_size() / kmm_get_heap_free_size() queries,
+		the KERNEL heap type reported by heapinfo and the allocation-failure
+		manager, and the *_user_at() heap accessors.
+
+		This option does NOT change the heap layout.  With MM_KERNEL_HEAP
+		disabled the kernel heap and the (single) user heap are the same
+		pool (KRN_HEAP == USR_HEAP), exactly as in the old TizenRT flat
+		build where BASE_HEAP was g_kmmheap.  A physically separate kernel
+		pool is created only by MM_KERNEL_HEAP; separate kernel and user
+		address spaces only by CONFIG_APP_BINARY_SEPARATION.
+
 config MM_KERNEL_HEAPSIZE
 	int "Kernel heap size"
 	default 8192

@@ -58,6 +58,8 @@
 #include <stdbool.h>
 #include <string.h>
 #include <unistd.h>
+#include <syslog.h>
+#include <debug.h>
 
 /****************************************************************************
  * Pre-processor Definitions
@@ -81,7 +83,14 @@
  *   MM_MAX_SHIFT can cause larger data structure sizes and, perhaps,
  *   minor performance losses.
  */
+#if CONFIG_MM_BACKTRACE == 0 && defined(CONFIG_DEBUG_MM_HEAPINFO)
+#define CONFIG_MM_BACKTRACE 1
+#endif
 
+#define CONFIG_MAX_TASKS_MIN 128
+#ifndef CONFIG_MAX_TASKS
+#define CONFIG_MAX_TASKS CONFIG_MAX_TASKS_MIN
+#endif
 #define MM_MIN_SHIFT      LOG2_CEIL(sizeof(struct mm_freenode_s))
 #if defined(CONFIG_MM_SMALL) && UINTPTR_MAX <= UINT32_MAX
 #  define MM_MAX_SHIFT    (15)  /* 32 Kb */
@@ -89,41 +98,109 @@
 #  define MM_MAX_SHIFT    (22)  /*  4 Mb */
 #endif
 
-#if CONFIG_MM_BACKTRACE == 0
-#  define MM_ADD_BACKTRACE(heap, ptr) \
-     do \
-       { \
-         FAR struct mm_allocnode_s *tmp = (FAR struct mm_allocnode_s *)(ptr); \
-         tmp->pid = _SCHED_GETTID(); \
-         MM_INCSEQNO(tmp); \
-       } \
-     while (0)
-#elif CONFIG_MM_BACKTRACE > 0
-#  define MM_ADD_BACKTRACE(heap, ptr) \
-     do \
-       { \
-         FAR struct mm_allocnode_s *tmp = (FAR struct mm_allocnode_s *)(ptr); \
-         FAR struct tcb_s *tcb; \
-         tmp->pid = _SCHED_GETTID(); \
-         tcb = nxsched_get_tcb(tmp->pid); \
-         if ((heap)->mm_procfs.backtrace || (tcb && tcb->flags & TCB_FLAG_HEAP_DUMP)) \
-           { \
-             int n = sched_backtrace(tmp->pid, tmp->backtrace, CONFIG_MM_BACKTRACE, \
-                                     CONFIG_MM_BACKTRACE_SKIP); \
-             if (n < CONFIG_MM_BACKTRACE) \
-               { \
-                 tmp->backtrace[n] = NULL; \
-               } \
-           } \
-         else \
-           { \
-             tmp->backtrace[0] = NULL; \
-           } \
-         MM_INCSEQNO(tmp); \
-       } \
-     while (0)
+/* Record the allocation owner (pid + allocation sequence number) and, when
+ * configured, the caller information of an allocated node.
+ *
+ *   CONFIG_SCHED_BACKTRACE=y: the caller stack is walked with
+ *   sched_backtrace() (upstream NuttX behaviour).
+ *
+ *   CONFIG_SCHED_BACKTRACE is not set: sched_backtrace() is not available,
+ *   so the allocator APIs carry the old TizenRT trailing 'caller_retaddr'
+ *   argument (the __builtin_return_address(0) of the malloc() caller) and it
+ *   is stored as the single backtrace frame.  backtrace_format() stops at the
+ *   NULL sentinel, so mm_memdump() renders it as one return address per node.
+ *
+ * A CONFIG_MM_BACKTRACE depth of 0 or 1 cannot hold a stack walk anyway, so
+ * in those configurations only the caller address is recorded and no
+ * scheduler backtrace support is needed at all.  Every MM_ADD_BACKTRACE()
+ * form takes the same 3 arguments, so the call sites are configuration
+ * independent.
+ *
+ * NOTE: keep every preprocessor conditional and every comment OUTSIDE the
+ * macro bodies below.  A '#define' logical line ends at the first newline not
+ * continued by a backslash, so a nested directive or a multi-line comment
+ * without trailing backslashes silently truncates the macro and the rest of
+ * its body leaks out as file scope code.
+ */
+
+/* NULL terminator of a single frame backtrace.  With a depth of 1 the frame
+ * itself fills the array and backtrace_format() stops there, so writing a
+ * terminator would corrupt the memory that follows the node.
+ */
+
+#if CONFIG_MM_BACKTRACE > 1
+#  define MM_BT_SENTINEL(tmp)  (tmp)->backtrace[1] = NULL
 #else
-#  define MM_ADD_BACKTRACE(heap, ptr)
+#  define MM_BT_SENTINEL(tmp)  ((void)0)
+#endif
+
+#if CONFIG_MM_BACKTRACE == 0
+
+/* No backtrace stack walk in the node: pid (+ heapinfo caller slot
+ * backtrace[0]) only */
+
+#  define MM_ADD_BACKTRACE(heap, ptr, caller) \
+     do \
+       { \
+         FAR struct mm_allocnode_s *tmp = (FAR struct mm_allocnode_s *)(ptr); \
+         tmp->pid = _SCHED_GETTID(); \
+         MM_INCSEQNO(tmp); \
+       } \
+     while (0)
+
+#elif CONFIG_MM_BACKTRACE > 0
+
+#  if defined(CONFIG_SCHED_BACKTRACE) && \
+      (defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__))
+
+/* NuttX convention: walk the stack of the allocating task */
+
+#    define MM_ADD_BACKTRACE(heap, ptr, caller) \
+       do \
+         { \
+           FAR struct mm_allocnode_s *tmp = (FAR struct mm_allocnode_s *)(ptr); \
+           FAR struct tcb_s *tcb; \
+           tmp->pid = _SCHED_GETTID(); \
+           tcb = nxsched_get_tcb(tmp->pid); \
+           if ((heap)->mm_procfs.backtrace || (tcb && tcb->flags & TCB_FLAG_HEAP_DUMP)) \
+             { \
+               int n = sched_backtrace(tmp->pid, tmp->backtrace, CONFIG_MM_BACKTRACE, \
+                                       CONFIG_MM_BACKTRACE_SKIP); \
+               if (n < CONFIG_MM_BACKTRACE) \
+                 { \
+                   tmp->backtrace[n] = NULL; \
+                 } \
+             } \
+           else if ((caller) != 0) \
+             { \
+               tmp->backtrace[0] = (FAR void *)(uintptr_t)(caller); \
+             } \
+           MM_INCSEQNO(tmp); \
+         } \
+       while (0)
+
+#  else /* !CONFIG_SCHED_BACKTRACE */
+
+/* Old TizenRT convention: the caller return address handed down by the
+ * allocator wrappers is the whole backtrace.
+ */
+
+#    define MM_ADD_BACKTRACE(heap, ptr, caller) \
+       do \
+         { \
+           FAR struct mm_allocnode_s *tmp = (FAR struct mm_allocnode_s *)(ptr); \
+           tmp->pid = _SCHED_GETTID(); \
+           MM_BT_SENTINEL(tmp); \
+           MM_INCSEQNO(tmp); \
+         } \
+       while (0)
+
+#  endif /* CONFIG_SCHED_BACKTRACE */
+
+#else
+
+#  define MM_ADD_BACKTRACE(heap, ptr, caller)
+
 #endif
 
 /* All other definitions derive from these two */
@@ -187,19 +264,30 @@ typedef uint16_t mmsize_t;
 typedef size_t mmsize_t;
 #endif
 
+/* Backtrace frames stored in an allocated node.  With CONFIG_MM_BACKTRACE > 0
+ * this is the requested stack depth; with CONFIG_DEBUG_MM_HEAPINFO alone the
+ * node carries a single frame: the caller return address stamped by
+ * heapinfo_update_node() / MM_ADD_CALLER_ADDR().
+ */
+
+
 /* This describes an allocated chunk */
 
 struct mm_allocnode_s {
 	mmsize_t preceding;                       /* Physical preceding chunk size */
 	mmsize_t size;                            /* Size of this chunk */
-#if CONFIG_MM_BACKTRACE >= 0
+#if CONFIG_MM_BACKTRACE >= 0 || defined(CONFIG_DEBUG_MM_HEAPINFO)
 	pid_t pid;                                /* The pid for caller */
 #  ifdef CONFIG_MM_BACKTRACE_SEQNO
 	unsigned long seqno;                      /* The sequence of memory malloc */
 #  endif
-#  if CONFIG_MM_BACKTRACE > 0
-	FAR void *backtrace[CONFIG_MM_BACKTRACE]; /* The backtrace buffer for caller */
+#  if CONFIG_MM_BACKTRACE > 0 || defined(CONFIG_DEBUG_MM_HEAPINFO)
+	FAR void *backtrace[CONFIG_MM_BACKTRACE+2]; /* frame 0: caller/stack walk */
 #  endif
+#endif
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	uint16_t memory_state;                    /* Memory state for leak detection */
+	uint16_t heapinfo_reserved;               /* Padding, keeps 4-byte alignment */
 #endif
 };
 
@@ -208,16 +296,28 @@ struct mm_allocnode_s {
 struct mm_freenode_s {
 	mmsize_t preceding;                       /* Physical preceding chunk size */
 	mmsize_t size;                            /* Size of this chunk */
-#if CONFIG_MM_BACKTRACE >= 0
+#if CONFIG_MM_BACKTRACE >= 0 || defined(CONFIG_DEBUG_MM_HEAPINFO)
 	pid_t pid;                                /* The pid for caller */
 	unsigned long seqno;                      /* The sequence of memory malloc */
-#  if CONFIG_MM_BACKTRACE > 0
-	FAR void *backtrace[CONFIG_MM_BACKTRACE]; /* The backtrace buffer for caller */
+#  if CONFIG_MM_BACKTRACE > 0 || defined(CONFIG_DEBUG_MM_HEAPINFO)
+	FAR void *backtrace[CONFIG_MM_BACKTRACE+2]; /* The backtrace buffer for caller */
 #  endif
 #endif
 	FAR struct mm_freenode_s *flink;          /* Supports a doubly linked list */
 	FAR struct mm_freenode_s *blink;
 };
+
+/* Use-after-free detection: MM_UAF_PATTERN is written into the data area of
+ * freed chunks by mm_uaf_poison() and re-checked by mm_uaf_verify() before
+ * a free node is unlinked or merged.  SIZEOF_MM_FREENODE is the size of the
+ * node header itself: the allocnode header plus the two free-list pointers
+ * (this port carries no per-node call-address debug fields).
+ */
+
+#define MM_UAF_PATTERN   0x5a5a5a5a
+#define MM_PTR_SIZE      sizeof(FAR void *)
+#define SIZEOF_MM_FREENODE \
+	(sizeof(struct mm_allocnode_s) + 2 * MM_PTR_SIZE)
 
 static_assert(MM_SIZEOF_ALLOCNODE <= MM_MIN_CHUNK,
               "Error size for struct mm_allocnode_s\n");
@@ -248,6 +348,16 @@ struct mm_heap_s {
 	/* This is the current used size of the heap */
 
 	size_t mm_curused;
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Heapinfo accounting: current / peak total allocated size and
+	 * per-pid allocation records indexed by PIDHASH(pid).
+	 */
+
+	size_t peak_alloc_size;
+	size_t total_alloc_size;
+	heapinfo_tcb_info_t alloc_list[CONFIG_MAX_TASKS];
+#endif
 
 	/* The first and last allocated nodes of each region */
 
@@ -338,9 +448,65 @@ static inline_function int mm_size2ndx(size_t size)
 	return flsl(size) - 1;
 }
 
+#ifdef CONFIG_DEBUG_MM_UAF
+/* Functions contained in mm_uaf.c (1-arg freenode-based API) */
+
+void mm_uaf_poison(FAR struct mm_freenode_s *node);
+void mm_uaf_verify(FAR struct mm_freenode_s *node);
+#else
+#  define mm_uaf_poison(node)   ((void)(node))
+#  define mm_uaf_verify(node)   ((void)(node))
+#endif
+
+#if defined(CONFIG_DEBUG_MM_UAF) || defined(CONFIG_DEBUG_MM_HEAPINFO)
+void mm_dump_node(FAR struct mm_allocnode_s *node, FAR char *node_type);
+void mm_dump_heap_region(uint32_t start, uint32_t end);
+void mm_dump_heap_free_node_list(struct mm_heap_s *heap);
+int heap_dbg(FAR const char *fmt, ...);
+
+/* abort_mode: TizenRT global, set while the system is aborting so that
+ * debug output can bypass syslog channel locking.  Old TizenRT declared
+ * it in <tinyara/mm/mm.h> and defined it strongly in the arch assert
+ * files; this NuttX port has no arch-level definition, so it is defined
+ * weakly in mm_heap_dbg.c and set on entry by os/kernel/misc/assert.c.
+ */
+extern bool abort_mode;
+
+/* This port has no dedicated low-level syslog channel; old TizenRT's
+ * syslog.h mapped lowvsyslog() onto vsyslog() in exactly that case.
+ */
+#define lowvsyslog(priority, fmt, ap)   vsyslog(priority, fmt, ap)
+#endif
+
+/* Heapinfo per-thread accounting (mm_heapinfo_utils.c).  Keep in sync
+ * with the definitions in mm_heapinfo_utils.c.
+ */
+
+void heapinfo_update_node(FAR struct mm_allocnode_s *node,
+                          mmaddress_t caller_retaddr);
+void heapinfo_add_size(FAR struct mm_heap_s *heap, int pid, mmsize_t size);
+void heapinfo_subtract_size(FAR struct mm_heap_s *heap, int pid,
+                            mmsize_t size);
+void heapinfo_update_total_size(FAR struct mm_heap_s *heap, ssize_t size,
+                                int pid);
+void heapinfo_set_pid(FAR void *address, pid_t pid);
+void heapinfo_set_caller_addr(FAR void *address, mmaddress_t addr);
+#endif
+
+/* mm_check_heap_corruption() is declared (int) in <tinyara/mm/mm.h>;
+ * mm_dump_heap_region()/mm_dump_heap_free_node_list()/heap_dbg() are
+ * defined in mm_heap_dbg.c with matching prototypes above.
+ */
+
 static inline_function void mm_addfreechunk(FAR struct mm_heap_s *heap,
                                             FAR struct mm_freenode_s *node)
 {
+#ifdef CONFIG_DEBUG_MM_UAF
+	/* Poison the data area of the chunk before it enters the free list.
+	 * node->size already holds its final value here.
+	 */
+	mm_uaf_poison(node);
+#endif
 	FAR struct mm_freenode_s *next;
 	FAR struct mm_freenode_s *prev;
 	size_t nodesize = MM_SIZEOF_NODE(node);
@@ -373,4 +539,3 @@ static inline_function void mm_addfreechunk(FAR struct mm_heap_s *heap,
 	}
 }
 
-#endif /* __MM_MM_HEAP_MM_H */

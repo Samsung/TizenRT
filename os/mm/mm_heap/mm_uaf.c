@@ -28,8 +28,9 @@
 
 #include <tinyara/mm/mm.h>
 
+#include "mm_heap/mm.h"
 #include "mm_node.h"
-
+#define CONFIG_DEBUG_MM_UAF_POISON_SIZE 8
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -56,7 +57,6 @@
  *   On a non-zero return, *poison points to the first poisoned word.
  *
  ****************************************************************************/
-
 static size_t mm_uaf_area(struct mm_freenode_s *node, uint32_t **poison)
 {
 	size_t offset = MM_ALIGN_UP(SIZEOF_MM_FREENODE);

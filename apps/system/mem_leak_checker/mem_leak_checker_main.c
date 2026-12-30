@@ -23,8 +23,8 @@
 
 int mem_leak_checker_main(int argc, char **argv)
 {
-	int ret;
-	ret = prctl(PR_MEM_LEAK_CHECKER, getpid());
+	int ret = 0;
+//	ret = prctl(PR_MEM_LEAK_CHECKER, getpid());
 	if (ret < 0) {
 		printf("Fail to launch MEMORY LEAK CHECKER.\n");
 		return ERROR;

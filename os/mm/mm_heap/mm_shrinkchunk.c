@@ -82,6 +82,9 @@ void mm_shrinkchunk(FAR struct mm_heap_s *heap,
 
 	/* Check if it is free */
 
+#ifdef CONFIG_DEBUG_MM_UAF
+	mm_uaf_verify(next);
+#endif
 	if (MM_NODE_IS_FREE(next)) {
 		FAR struct mm_allocnode_s *andbeyond;
 		FAR struct mm_freenode_s *newnode;

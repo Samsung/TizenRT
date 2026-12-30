@@ -23,19 +23,27 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <syslog.h>
 #include <tinyara/sched.h>
 #include <tinyara/mm/mm.h>
 #include <tinyara/security_level.h>
+#include "mm_heap/mm.h"
+
+/* Old TizenRT defined abort_mode strongly in each arch assert file
+ * (e.g. armv7-m/up_assert.c).  This NuttX port has no arch-level
+ * definition, so provide it weakly here (see the comment in
+ * mm_check_heap_corruption.c); os/kernel/misc/assert.c sets it on entry.
+ */
+__attribute__((weak)) bool abort_mode = false;
 
 /************************************************************************
  * Name: heap_dbg
  *
  * Description: Dump heap info debug logs without adding function name to start of log.
  ************************************************************************/
-int heap_dbg(const char *fmt, ...)
+int heap_dbg(FAR const char *fmt, ...)
 {
 	va_list ap;
-	int ret;
 
 	if (IS_SECURE_STATE()) {
 		return 0;
@@ -45,17 +53,21 @@ int heap_dbg(const char *fmt, ...)
 #if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
 	extern bool abort_mode;
 
+	/* NuttX vsyslog()/lowvsyslog() return void (unlike the C99/Linux
+	 * int return the old TizenRT heap_dbg() expected).
+	 */
+
 	if (abort_mode) {
-		ret = lowvsyslog(LOG_ERR, fmt, ap);
+		lowvsyslog(LOG_ERR, fmt, ap);
 	} else {
-		ret = vsyslog(LOG_ERR, fmt, ap);
+		vsyslog(LOG_ERR, fmt, ap);
 	}
 #else
-	ret = vsyslog(LOG_ERR, fmt, ap);
+	vsyslog(LOG_ERR, fmt, ap);
 #endif
 	va_end(ap);
 
-	return ret;
+	return 0;
 }
 
 /************************************************************************
@@ -109,8 +121,7 @@ void mm_dump_heap_free_node_list(struct mm_heap_s *heap)
  ************************************************************************/
 void mm_dump_node(struct mm_allocnode_s *node, char *node_type)
 {
-#if defined(CONFIG_DEBUG_MM_HEAPINFO)  && (CONFIG_TASK_NAME_SIZE > 0)
-	char myname[CONFIG_TASK_NAME_SIZE + 1];
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
 	char is_stack[9] = "'s stack";
 #endif
 
@@ -119,7 +130,7 @@ void mm_dump_node(struct mm_allocnode_s *node, char *node_type)
 		return;
 	}
 
-	mfdbg("%s: addr = 0x%08x, type = %c, size = %u, preceding size = %u\n", node_type, node, node->preceding & MM_ALLOC_BIT ? 'A' : 'F', node->size, node->preceding & ~MM_ALLOC_BIT);
+	mfdbg("%s: addr = 0x%08x, type = %c, size = %u, preceding size = %u\n", node_type, node, node->size & MM_ALLOC_BIT ? 'A' : 'F', (unsigned int)MM_SIZEOF_NODE(node), (unsigned int)node->preceding);
 
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 	pid_t pid = node->pid;
@@ -132,13 +143,13 @@ void mm_dump_node(struct mm_allocnode_s *node, char *node_type)
 		is_stack[0] = '\0';
 	}
 #if CONFIG_TASK_NAME_SIZE > 0
-	if (prctl(PR_GET_NAME_BYPID, myname, pid) == OK) {
-		mfdbg("%s owner pid = %d (%s%s), allocated by code at addr = 0x%08x\n", node_type, node->pid, myname, is_stack, node->alloc_call_addr);
-	} else {
-		mfdbg("%s owner pid = %d (Exited Task%s), allocated by code at addr = 0x%08x\n", node_type, node->pid, is_stack, node->alloc_call_addr);
-	}
+//	if (prctl(PR_GET_NAME_BYPID, myname, pid) == OK) {
+//		mfdbg("%s owner pid = %d (%s%s), allocated by code at addr = 0x%08x\n", node_type, node->pid, myname, is_stack, (unsigned int)(uintptr_t)node->backtrace[0]);
+//	} else {
+		mfdbg("%s owner pid = %d (Exited Task%s), allocated by code at addr = 0x%08x\n", node_type, node->pid, is_stack, (unsigned int)(uintptr_t)node->backtrace[0]);
+//	}
 #else
-	mfdbg("%s owner pid = %d%s, allocated by code at addr = 0x%08x\n", node_type, node->pid, is_stack, node->alloc_call_addr);
+	mfdbg("%s owner pid = %d%s, allocated by code at addr = 0x%08x\n", node_type, node->pid, is_stack, (unsigned int)(uintptr_t)node->backtrace[0]);
 #endif
 #endif
 }

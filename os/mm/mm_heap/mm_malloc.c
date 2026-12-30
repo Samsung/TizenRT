@@ -54,6 +54,7 @@
 #include <tinyara/sched_note.h>
 
 #include "mm_heap/mm.h"
+#define CONFIG_MM_FREE_DELAYCOUNT_MAX 0
 
 /****************************************************************************
  * Private Functions
@@ -181,13 +182,21 @@ void mm_free_delaylist(FAR struct mm_heap_s *heap)
  *
  ****************************************************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
+#else
+FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size,
+                    mmaddress_t caller_retaddr)
+#endif
 {
 	FAR struct mm_freenode_s *node;
 	size_t alignsize;
 	size_t nodesize;
 	FAR void *ret = NULL;
 	int ndx;
+#ifndef CONFIG_SCHED_BACKTRACE
+	(void)caller_retaddr;   /* consumed by heapinfo_update_node() below */
+#endif
 
 	/* Free the delay list first */
 
@@ -250,6 +259,9 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
 		FAR struct mm_freenode_s *remainder;
 		FAR struct mm_freenode_s *next;
 		size_t remaining;
+#ifdef CONFIG_DEBUG_MM_UAF
+		mm_uaf_verify(node);
+#endif
 
 		/* Remove the node.  There must be a predecessor, but there may not be
 		 * a successor node.
@@ -320,6 +332,25 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
 
 		node->size |= MM_ALLOC_BIT;
 		ret = (FAR void *)((FAR char *)node + MM_SIZEOF_ALLOCNODE);
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+		/* Heapinfo: stamp the owner pid / caller return address and
+		 * update the per-pid accounting while the heap lock is still
+		 * held (old TizenRT heapinfo behaviour; mirrors mm_memalign()).
+		 */
+
+#ifdef CONFIG_SCHED_BACKTRACE
+		heapinfo_update_node((FAR struct mm_allocnode_s *)node, 0);
+#else
+		heapinfo_update_node((FAR struct mm_allocnode_s *)node,
+		                     caller_retaddr);
+#endif
+		heapinfo_add_size(heap,
+		                  ((FAR struct mm_allocnode_s *)node)->pid,
+		                  (mmsize_t)nodesize);
+		heapinfo_update_total_size(heap, (ssize_t)nodesize,
+		                           ((FAR struct mm_allocnode_s *)node)->pid);
+#endif
 	}
 
 	DEBUGASSERT(ret == NULL || mm_heapmember(heap, ret));
@@ -332,7 +363,11 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
 	mm_unlock(heap);
 
 	if (ret) {
-		MM_ADD_BACKTRACE(heap, node);
+#ifdef CONFIG_SCHED_BACKTRACE
+		MM_ADD_BACKTRACE(heap, node ,0);
+#else
+		MM_ADD_BACKTRACE(heap, node ,caller_retaddr);
+#endif
 		ret = kasan_unpoison(ret, nodesize - MM_ALLOCNODE_OVERHEAD);
 #ifdef CONFIG_MM_FILL_ALLOCATIONS
 		memset(ret, MM_ALLOC_MAGIC, alignsize - MM_ALLOCNODE_OVERHEAD);
@@ -346,7 +381,11 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
 	/* Try again after free delay list */
 
 	else if (free_delaylist(heap, true)) {
+#ifdef CONFIG_SCHED_BACKTRACE
 		return mm_malloc(heap, size);
+#else
+		return mm_malloc(heap, size, caller_retaddr);
+#endif
 	}
 #endif
 

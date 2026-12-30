@@ -82,15 +82,25 @@ FAR void *zalloc(size_t size)
 	return mem;
 #else
 	FAR void *ret;
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
+
+	if (heap == NULL) {
+		set_errno(ENOMEM);
+		return NULL;
+	}
 
 	/* Use mm_zalloc() because it implements the clear */
 
-	ret = mm_zalloc(USR_HEAP, size);
+#ifdef CONFIG_SCHED_BACKTRACE
+	ret = mm_zalloc(heap, size);
+#else
+	ret = mm_zalloc(heap, size, (mmaddress_t)__builtin_return_address(0));
+#endif
 	if (ret == NULL) {
 		set_errno(ENOMEM);
 	} else {
-		mm_notify_pressure(mm_heapfree(USR_HEAP),
-		                   mm_heapfree_largest(USR_HEAP));
+		mm_notify_pressure(mm_heapfree(heap),
+		                   mm_heapfree_largest(heap));
 	}
 
 	return ret;

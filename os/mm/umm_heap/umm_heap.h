@@ -53,6 +53,18 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
+/* Heap that the umm_* (libc malloc family) wrappers allocate from.  In
+ * the binary-separation protected kernel this is the current task's
+ * per-binary heap (see mm_task_heap()); everywhere else it is the
+ * single user heap. */
+
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED) && \
+    defined(__KERNEL__)
+#  define UMM_HEAP mm_task_heap()
+#else
+#  define UMM_HEAP USR_HEAP
+#endif
+
 /****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/

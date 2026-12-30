@@ -53,7 +53,7 @@
 #include <tinyara/sched_note.h>
 
 #include "mm_heap/mm.h"
-
+#define CONFIG_MM_FREE_DELAYCOUNT_MAX 0
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -150,6 +150,15 @@ void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem, bool delay)
 
 	DEBUGASSERT(MM_NODE_IS_ALLOC(node));
 
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Heapinfo: drop the per-pid accounting while the node still
+	 * carries its allocation stamp (pid and true size).
+	 */
+
+	heapinfo_subtract_size(heap, node->pid, (mmsize_t)nodesize);
+	heapinfo_update_total_size(heap, -(ssize_t)nodesize, node->pid);
+#endif
+
 	node->size &= ~MM_ALLOC_BIT;
 
 	/* Update heap statistics */
@@ -161,6 +170,9 @@ void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem, bool delay)
 
 	next = (FAR struct mm_freenode_s *)((FAR char *)node + nodesize);
 	DEBUGASSERT(MM_PREVNODE_IS_ALLOC(next));
+#ifdef CONFIG_DEBUG_MM_UAF
+	mm_uaf_verify(next);
+#endif
 	if (MM_NODE_IS_FREE(next)) {
 		FAR struct mm_allocnode_s *andbeyond;
 		size_t nextsize = MM_SIZEOF_NODE(next);
@@ -203,6 +215,9 @@ void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem, bool delay)
 		prev = (FAR struct mm_freenode_s *)
 		  ((FAR char *)node - node->preceding);
 		prevsize = MM_SIZEOF_NODE(prev);
+#ifdef CONFIG_DEBUG_MM_UAF
+		mm_uaf_verify(prev);
+#endif
 		DEBUGASSERT(MM_NODE_IS_FREE(prev) && node->preceding == prevsize);
 
 		/* Remove the node.  There must be a predecessor, but there may

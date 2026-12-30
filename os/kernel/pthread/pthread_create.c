@@ -245,6 +245,15 @@ int nx_pthread_create(pthread_trampoline_t trampoline, FAR pthread_t *thread,
 
 	group_bind(ptcb);
 
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED)
+	/* A pthread belongs to the binary of its creator (legacy model: all
+	 * threads of a task share the task's uheap).  This also makes the
+	 * thread stack allocation below (kumm_memalign, creator's context)
+	 * target that heap. */
+
+	ptcb->uheap = parent->uheap;
+#endif
+
 #ifdef CONFIG_ARCH_ADDRENV
 	/* Share the address environment of the parent task group. */
 

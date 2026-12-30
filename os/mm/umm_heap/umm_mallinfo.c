@@ -44,6 +44,7 @@
 #include <tinyara/config.h>
 
 #include <malloc.h>
+#include <string.h>
 
 #include <tinyara/mm/mm.h>
 
@@ -64,7 +65,15 @@
 
 struct mallinfo mallinfo(void)
 {
-	return mm_mallinfo(USR_HEAP);
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
+	struct mallinfo info;
+
+	if (heap == NULL) {
+		memset(&info, 0, sizeof(info));
+		return info;
+	}
+
+	return mm_mallinfo(heap);
 }
 
 /****************************************************************************

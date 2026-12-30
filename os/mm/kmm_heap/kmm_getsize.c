@@ -37,7 +37,14 @@
 
 size_t kmm_get_largest_freenode_size(void)
 {
-	return mm_get_largest_freenode_size();
+	/* Query the *kernel* heap (g_kmmheap), not the user heap: this function
+	 * sizes kernel-side kmm_malloc() buffers (e.g. binary_manager_verify CRC
+	 * buffering, log_dump) which run before the user heap is initialized.
+	 * The kernel heap is live from kmm_initialize() (nx_start.c) onward.
+	 * mm_get_largest_freenode_size_of() is NULL-safe, returning 0 when the
+	 * heap is not set up yet instead of walking a zeroed free list.
+	 */
+	return mm_get_largest_freenode_size_of((FAR struct mm_heap_s *)KRN_HEAP);
 }
 
 /************************************************************************
@@ -50,7 +57,7 @@ size_t kmm_get_largest_freenode_size(void)
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 size_t kmm_get_heap_free_size(void)
 {
-	return mm_get_heap_free_size();
+	return mm_get_heap_free_size_of((FAR struct mm_heap_s *)KRN_HEAP);
 }
 #endif /* CONFIG_DEBUG_MM_HEAPINFO */
 

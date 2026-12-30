@@ -201,6 +201,13 @@
 #  define _SCHED_GETPPID()           getppid()
 #endif
 
+/* Heapinfo pid hashing: maps a pid/tid onto the heap's alloc_list[]
+ * index (see mm_heapinfo_utils.c).  Mirrors the TizenRT definitions.
+ */
+
+#define MAX_PID_MASK                 (CONFIG_MAX_TASKS - 1)
+#define PIDHASH(pid)                 ((pid) & MAX_PID_MASK)
+
 #define TCB_PID_OFF                  offsetof(struct tcb_s, pid)
 #define TCB_STATE_OFF                offsetof(struct tcb_s, task_state)
 #define TCB_PRI_OFF                  offsetof(struct tcb_s, sched_priority)
@@ -582,6 +589,17 @@ struct tcb_s {
 	/* Task Group *************************************************************/
 
 	FAR struct task_group_s *group;        /* Pointer to shared task group    */
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Binary separation lists (per-binary realtime/non-realtime tasks) *******/
+
+	FAR struct tcb_s *bin_flink;           /* Doubly linked list per binary   */
+	FAR struct tcb_s *bin_blink;
+
+	FAR void *uheap;                       /* Heap of the binary this task
+	                                        * belongs to (stamped by the
+	                                        * loader; legacy tcb->uheap) */
+#endif
 
 	/* Group membership *******************************************************/
 

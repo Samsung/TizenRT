@@ -39,8 +39,8 @@
 			mfdbg("Corrupted free node %08x\n", node);		\
 			mm_dump_heap_free_node_list(heap);		\
 			mm_dump_node((struct mm_allocnode_s *)node, "CORRUPT NODE");		\
-			mm_dump_node((struct mm_allocnode_s *)((char *)node - (node->preceding & ~MM_ALLOC_BIT)), "PREV NODE");		\
-			mm_dump_node((struct mm_allocnode_s *)((char *)node + node->size), "NEXT NODE");		\
+			mm_dump_node((struct mm_allocnode_s *)((char *)node - (node)->preceding), "PREV NODE");		\
+			mm_dump_node((struct mm_allocnode_s *)((char *)node + MM_SIZEOF_NODE(node)), "NEXT NODE");	\
 			DEBUGPANIC();		\
 		}		\
 	} while (0)

@@ -69,8 +69,13 @@
  *
  ****************************************************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
                       size_t size)
+#else
+FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
+                      size_t size, mmaddress_t caller_retaddr)
+#endif
 {
 	FAR struct mm_allocnode_s *node;
 	uintptr_t rawchunk;
@@ -105,7 +110,11 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 	 */
 
 	if (alignment <= MM_ALIGN) {
+#ifdef CONFIG_SCHED_BACKTRACE
 		FAR void *ptr = mm_malloc(heap, size);
+#else
+		FAR void *ptr = mm_malloc(heap, size, caller_retaddr);
+#endif
 		DEBUGASSERT(ptr == NULL || ((uintptr_t)ptr) % alignment == 0);
 		return ptr;
 	} else if (alignment < MM_MIN_CHUNK) {
@@ -141,7 +150,11 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 
 	/* Then malloc that size */
 
+#ifdef CONFIG_SCHED_BACKTRACE
 	rawchunk = (uintptr_t)mm_malloc(heap, allocsize);
+#else
+	rawchunk = (uintptr_t)mm_malloc(heap, allocsize, caller_retaddr);
+#endif
 	if (rawchunk == 0) {
 		return NULL;
 	}
@@ -212,6 +225,9 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 		if (MM_PREVNODE_IS_FREE(node)) {
 			FAR struct mm_freenode_s *prev =
 			  (FAR struct mm_freenode_s *)((FAR char *)node - node->preceding);
+#ifdef CONFIG_DEBUG_MM_UAF
+			mm_uaf_verify(prev);
+#endif
 
 			/* Remove the node.  There must be a predecessor, but there may
 			 * not be a successor node.
@@ -279,12 +295,30 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 		heap->mm_maxused = heap->mm_curused;
 	}
 
+	#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Heapinfo: stamp the owner pid / caller return address and update
+	 * the per-pid accounting while the heap lock is still held.
+	 */
+
+#ifdef CONFIG_SCHED_BACKTRACE
+	heapinfo_update_node(node, 0);
+#else
+	heapinfo_update_node(node, caller_retaddr);
+#endif
+	heapinfo_add_size(heap, node->pid, (mmsize_t)size);
+	heapinfo_update_total_size(heap, (ssize_t)size, node->pid);
+#endif
+
 	sched_note_heap(NOTE_HEAP_ALLOC, heap, (FAR void *)alignedchunk, size,
 	                heap->mm_curused);
 
 	mm_unlock(heap);
 
-	MM_ADD_BACKTRACE(heap, node);
+#ifdef CONFIG_SCHED_BACKTRACE
+		MM_ADD_BACKTRACE(heap, node ,0);
+#else
+		MM_ADD_BACKTRACE(heap, node ,caller_retaddr);
+#endif
 
 	alignedchunk = (uintptr_t)kasan_unpoison((FAR const void *)alignedchunk,
 	                                         size - MM_ALLOCNODE_OVERHEAD);
