@@ -81,7 +81,12 @@ static FAR void *mempool_memalign(FAR void *arg, size_t alignment,
 	FAR struct mm_allocnode_s *node;
 	FAR void *ret;
 
+#ifdef CONFIG_SCHED_BACKTRACE
 	ret = mm_memalign(arg, alignment, size);
+#else
+	ret = mm_memalign(arg, alignment, size,
+	                  (mmaddress_t)__builtin_return_address(0));
+#endif
 	if (ret) {
 		node = (FAR struct mm_allocnode_s *)
 		((uintptr_t)ret - MM_SIZEOF_ALLOCNODE);
@@ -91,7 +96,21 @@ static FAR void *mempool_memalign(FAR void *arg, size_t alignment,
 	return ret;
 }
 #else
-#  define mempool_memalign mm_memalign
+#  ifndef CONFIG_SCHED_BACKTRACE
+/* mm_memalign() gained the trailing caller_retaddr parameter when
+ * CONFIG_SCHED_BACKTRACE is off; keep a 3-argument shim so this can
+ * still be used as the mempool memalign callback.
+ */
+static inline_function FAR void *mempool_memalign(FAR void *arg,
+                                                  size_t alignment,
+                                                  size_t size)
+{
+	return mm_memalign(arg, alignment, size,
+	                   (mmaddress_t)__builtin_return_address(0));
+}
+#  else
+#    define mempool_memalign mm_memalign
+#  endif
 #endif
 
 /****************************************************************************
@@ -270,7 +289,12 @@ mm_initialize_heap(FAR const struct mm_heap_config_s *config)
 
 		DEBUGASSERT(MM_MIN_CHUNK >= MM_SIZEOF_ALLOCNODE);
 	} else {
+#ifdef CONFIG_SCHED_BACKTRACE
 		heap = mm_malloc(heap, sizeof(struct mm_heap_s));
+#else
+		heap = mm_malloc(heap, sizeof(struct mm_heap_s),
+		                 (mmaddress_t)__builtin_return_address(0));
+#endif
 		if (heap == NULL) {
 			return NULL;
 		}

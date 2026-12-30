@@ -58,7 +58,7 @@
  ****************************************************************************/
 
 #define MEMPOOL_HEADER_SIZE (sizeof(sq_entry_t) + CONFIG_MM_NODE_GUARDSIZE)
-
+#define CONFIG_MM_HEAP_MEMPOOL_BACKTRACE_SKIP 1
 #if CONFIG_MM_BACKTRACE >= 0
 #define MEMPOOL_MAGIC_FREE  0x55555555
 #define MEMPOOL_MAGIC_ALLOC 0xAAAAAAAA
@@ -121,6 +121,7 @@ static inline void mempool_add_backtrace(FAR struct mempool_s *pool,
 	buf->pid = _SCHED_GETTID();
 	MM_INCSEQNO(buf);
 #  if CONFIG_MM_BACKTRACE > 0
+#    if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
 	if (pool->procfs.backtrace) {
 		int result = sched_backtrace(buf->pid, buf->backtrace,
 		                             CONFIG_MM_BACKTRACE,
@@ -131,6 +132,13 @@ static inline void mempool_add_backtrace(FAR struct mempool_s *pool,
 	} else {
 		buf->backtrace[0] = NULL;
 	}
+#    else
+	/* User-binary copy: sched_backtrace() is kernel-internal; record
+	 * pid/seqno only and leave the backtrace empty.
+	 */
+
+	buf->backtrace[0] = NULL;
+#    endif
 #  endif
 }
 
@@ -349,13 +357,16 @@ retry:
 	flags = spin_lock_irqsave(&pool->lock);
 	blk = mempool_remove_queue(pool, &pool->queue);
 	if (blk == NULL) {
+#if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
 		if (up_interrupt_context()) {
 			blk = mempool_remove_queue(pool, &pool->iqueue);
 			if (blk == NULL) {
 				spin_unlock_irqrestore(&pool->lock, flags);
 				return blk;
 			}
-		} else {
+		} else
+#endif
+		{
 			size_t blocksize = MEMPOOL_REALBLOCKSIZE(pool);
 
 			spin_unlock_irqrestore(&pool->lock, flags);

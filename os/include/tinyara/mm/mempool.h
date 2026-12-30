@@ -140,7 +140,7 @@ struct mempool_backtrace_s {
 	unsigned long seqno; /* The sequence of memory malloc */
 #  endif
 #  if CONFIG_MM_BACKTRACE > 0
-	FAR void *backtrace[CONFIG_MM_BACKTRACE];
+	FAR void *backtrace[CONFIG_MM_BACKTRACE+2];
 #  endif
 };
 #endif

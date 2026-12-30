@@ -53,7 +53,7 @@
 #include <tinyara/sched_note.h>
 
 #include "mm_heap/mm.h"
-
+#define CONFIG_MM_FREE_DELAYCOUNT_MAX 0
 /****************************************************************************
  * Private Functions
  ****************************************************************************/

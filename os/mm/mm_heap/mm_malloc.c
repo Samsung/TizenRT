@@ -54,6 +54,7 @@
 #include <tinyara/sched_note.h>
 
 #include "mm_heap/mm.h"
+#define CONFIG_MM_FREE_DELAYCOUNT_MAX 0
 
 /****************************************************************************
  * Private Functions
@@ -181,13 +182,21 @@ void mm_free_delaylist(FAR struct mm_heap_s *heap)
  *
  ****************************************************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
+#else
+FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size,
+                    mmaddress_t caller_retaddr)
+#endif
 {
 	FAR struct mm_freenode_s *node;
 	size_t alignsize;
 	size_t nodesize;
 	FAR void *ret = NULL;
 	int ndx;
+#ifndef CONFIG_SCHED_BACKTRACE
+	(void)caller_retaddr;   /* consumed by heapinfo_update_node() below */
+#endif
 
 	/* Free the delay list first */
 
@@ -332,7 +341,11 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
 	mm_unlock(heap);
 
 	if (ret) {
-		MM_ADD_BACKTRACE(heap, node);
+#ifdef CONFIG_SCHED_BACKTRACE
+		MM_ADD_BACKTRACE(heap, node ,0);
+#else
+		MM_ADD_BACKTRACE(heap, node ,caller_retaddr);
+#endif
 		ret = kasan_unpoison(ret, nodesize - MM_ALLOCNODE_OVERHEAD);
 #ifdef CONFIG_MM_FILL_ALLOCATIONS
 		memset(ret, MM_ALLOC_MAGIC, alignsize - MM_ALLOCNODE_OVERHEAD);
@@ -346,7 +359,11 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size)
 	/* Try again after free delay list */
 
 	else if (free_delaylist(heap, true)) {
+#ifdef CONFIG_SCHED_BACKTRACE
 		return mm_malloc(heap, size);
+#else
+		return mm_malloc(heap, size, caller_retaddr);
+#endif
 	}
 #endif
 

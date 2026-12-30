@@ -59,9 +59,18 @@
  *
  ****************************************************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_zalloc(FAR struct mm_heap_s *heap, size_t size)
+#else
+FAR void *mm_zalloc(FAR struct mm_heap_s *heap, size_t size,
+                    mmaddress_t caller_retaddr)
+#endif
 {
+#ifdef CONFIG_SCHED_BACKTRACE
 	FAR void *alloc = mm_malloc(heap, size);
+#else
+	FAR void *alloc = mm_malloc(heap, size, caller_retaddr);
+#endif
 	if (alloc) {
 		memset(alloc, 0, size);
 	}

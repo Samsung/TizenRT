@@ -68,7 +68,20 @@
 
 FAR void *kmm_realloc(FAR void *oldmem, size_t newsize)
 {
-	return mm_realloc(g_kmmheap, oldmem, newsize);
+#ifdef CONFIG_SCHED_BACKTRACE
+	FAR void *mem = mm_realloc(g_kmmheap, oldmem, newsize);
+#else
+	FAR void *mem = mm_realloc(g_kmmheap, oldmem, newsize,
+	                           (mmaddress_t)__builtin_return_address(0));
+#endif
+
+#ifdef CONFIG_MM_MANAGE_ALLOCFAIL
+	if (mem == NULL) {
+		mm_manage_alloc_fail((FAR struct mm_heap_s *)KRN_HEAP, newsize, 0, MM_HEAP_TYPE_KERNEL, MM_ALLOCFAIL_CALLER);
+	}
+#endif
+
+	return mem;
 }
 
 #endif /* CONFIG_MM_KERNEL_HEAP */

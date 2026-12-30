@@ -69,8 +69,13 @@
  *
  ****************************************************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
                       size_t size)
+#else
+FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
+                      size_t size, mmaddress_t caller_retaddr)
+#endif
 {
 	FAR struct mm_allocnode_s *node;
 	uintptr_t rawchunk;
@@ -105,7 +110,11 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 	 */
 
 	if (alignment <= MM_ALIGN) {
+#ifdef CONFIG_SCHED_BACKTRACE
 		FAR void *ptr = mm_malloc(heap, size);
+#else
+		FAR void *ptr = mm_malloc(heap, size, caller_retaddr);
+#endif
 		DEBUGASSERT(ptr == NULL || ((uintptr_t)ptr) % alignment == 0);
 		return ptr;
 	} else if (alignment < MM_MIN_CHUNK) {
@@ -141,7 +150,11 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 
 	/* Then malloc that size */
 
+#ifdef CONFIG_SCHED_BACKTRACE
 	rawchunk = (uintptr_t)mm_malloc(heap, allocsize);
+#else
+	rawchunk = (uintptr_t)mm_malloc(heap, allocsize, caller_retaddr);
+#endif
 	if (rawchunk == 0) {
 		return NULL;
 	}

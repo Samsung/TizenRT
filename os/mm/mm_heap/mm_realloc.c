@@ -82,8 +82,13 @@
  *
  ****************************************************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
                      size_t size)
+#else
+FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
+                     size_t size, mmaddress_t caller_retaddr)
+#endif
 {
 	FAR struct mm_allocnode_s *oldnode;
 	FAR struct mm_freenode_s  *prev = NULL;
@@ -97,7 +102,11 @@ FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
 	/* If oldmem is NULL, then realloc is equivalent to malloc */
 
 	if (oldmem == NULL) {
+#ifdef CONFIG_SCHED_BACKTRACE
 		return mm_malloc(heap, size);
+#else
+		return mm_malloc(heap, size, caller_retaddr);
+#endif
 	}
 
 	DEBUGASSERT(mm_heapmember(heap, oldmem));
@@ -109,7 +118,11 @@ FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
 			return newmem;
 		} else if (size <= heap->mm_threshold ||
 		         mempool_multiple_alloc_size(heap->mm_mpool, oldmem) >= 0) {
+#ifdef CONFIG_SCHED_BACKTRACE
 			newmem = mm_malloc(heap, size);
+#else
+			newmem = mm_malloc(heap, size, caller_retaddr);
+#endif
 			if (newmem != NULL) {
 				memcpy(newmem, oldmem,
 				       MIN(size, mm_malloc_size(heap, oldmem)));
@@ -162,13 +175,25 @@ FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
 			kasan_poison((FAR char *)oldnode + MM_SIZEOF_NODE(oldnode) +
 			             sizeof(mmsize_t) - CONFIG_MM_NODE_GUARDSIZE,
 			             oldsize - MM_SIZEOF_NODE(oldnode));
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+			/* Heapinfo: account for the size reduction on this node */
+
+			heapinfo_subtract_size(heap, oldnode->pid,
+			                       (mmsize_t)(oldsize - newsize));
+			heapinfo_update_total_size(heap,
+                                   -((ssize_t)(oldsize - newsize)),
+                                   oldnode->pid);
+#endif
 		}
 
 		/* Then return the original address */
 
 		mm_unlock(heap);
-		MM_ADD_BACKTRACE(heap, oldnode);
-
+#ifdef CONFIG_SCHED_BACKTRACE
+		MM_ADD_BACKTRACE(heap, oldnode ,0);
+#else
+		MM_ADD_BACKTRACE(heap, oldnode ,caller_retaddr);
+#endif
 		return oldmem;
 	}
 
@@ -253,6 +278,9 @@ FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
 			 */
 
 			DEBUGASSERT(prev && prev->blink);
+#ifdef CONFIG_DEBUG_MM_UAF
+			mm_uaf_verify(prev);
+#endif
 			prev->blink->flink = prev->flink;
 			if (prev->flink) {
 				prev->flink->blink = prev->blink;
@@ -321,6 +349,9 @@ FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
 			 */
 
 			DEBUGASSERT(next->blink);
+#ifdef CONFIG_DEBUG_MM_UAF
+			mm_uaf_verify(next);
+#endif
 			next->blink->flink = next->flink;
 			if (next->flink) {
 				next->flink->blink = next->blink;
@@ -374,7 +405,12 @@ FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
 
 		size = MM_SIZEOF_NODE(oldnode);
 		mm_unlock(heap);
-		MM_ADD_BACKTRACE(heap, (FAR char *)newmem - MM_SIZEOF_ALLOCNODE);
+#ifdef CONFIG_SCHED_BACKTRACE
+		MM_ADD_BACKTRACE(heap, (FAR char *)newmem - MM_SIZEOF_ALLOCNODE,0);
+#else
+		MM_ADD_BACKTRACE(heap, (FAR char *)newmem - MM_SIZEOF_ALLOCNODE,caller_retaddr);
+#endif
+
 
 		newmem = kasan_unpoison(newmem, size - MM_ALLOCNODE_OVERHEAD);
 
@@ -400,7 +436,11 @@ FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
 		 */
 
 		mm_unlock(heap);
+#ifdef CONFIG_SCHED_BACKTRACE
 		newmem = mm_malloc(heap, size);
+#else
+		newmem = mm_malloc(heap, size, caller_retaddr);
+#endif
 		if (newmem) {
 			memcpy(newmem, oldmem, oldsize - MM_ALLOCNODE_OVERHEAD);
 			mm_free(heap, oldmem);

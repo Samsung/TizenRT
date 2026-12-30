@@ -61,7 +61,12 @@
 
 FAR void *kmm_calloc(size_t n, size_t elem_size)
 {
+#ifdef CONFIG_SCHED_BACKTRACE
 	return mm_calloc(g_kmmheap, n, elem_size);
+#else
+	return mm_calloc(g_kmmheap, n, elem_size,
+	                 (mmaddress_t)__builtin_return_address(0));
+#endif
 }
 
 #endif /* CONFIG_MM_KERNEL_HEAP */

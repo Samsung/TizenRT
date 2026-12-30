@@ -49,6 +49,9 @@
 
 #include <sys/types.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <errno.h>
+#include <signal.h>
 #include <malloc.h>
 
 /****************************************************************************
@@ -56,6 +59,54 @@
  ****************************************************************************/
 
 /* Configuration ************************************************************/
+
+/* Address type used to record the caller address of an allocation.
+ * (TizenRT heapinfo compatibility; NuttX has no equivalent typedef.)
+ */
+
+typedef uintptr_t mmaddress_t;
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+
+/* Heapinfo dump modes (heapinfo_parse_heap()) */
+
+#  define HEAPINFO_SIMPLE                1
+#  define HEAPINFO_DETAIL_ALL            2
+#  define HEAPINFO_DETAIL_PID            3
+#  define HEAPINFO_DETAIL_FREE           4
+#  define HEAPINFO_DETAIL_SPECIFIC_HEAP  5
+#  define HEAPINFO_INIT_PEAK             6
+#  define HEAPINFO_DUMP_HEAP             7
+#  define HEAPINFO_PID_ALL              -1
+
+/* alloc_list[] slot states */
+
+#  define HEAPINFO_INIT_INFO            -1
+#  define HEAPINFO_ADD_INFO              1
+#  define HEAPINFO_DEL_INFO              2
+
+#  define HEAPINFO_INVALID_GROUPID      -1
+#  define HEAPINFO_HEAP_TYPE_KERNEL      1
+#  define HEAPINFO_HEAP_TYPE_BINARY      2
+
+/* Flat builds route every malloc()/free() of the (non-protected) tasks to
+ * the single user heap (USR_HEAP / g_mmheap), while the kernel internals
+ * use KRN_HEAP (g_kmmheap).  The old TizenRT flat build allocated from
+ * the kernel heap (BASE_HEAP == g_kmmheap), so heapinfo only ever walked
+ * the kernel heap.  With the NuttX allocator a user task leak lives in
+ * the user heap; this type lets heapinfo dump / reset it as well.
+ */
+
+#  define HEAPINFO_HEAP_TYPE_USER        3
+
+/* Per-node memory state used for leak detection */
+
+#  define MM_MEMORY_STATE_UNUSED         0  /* Initial state */
+#  define MM_MEMORY_STATE_USED           1  /* Memory is referenced */
+#  define MM_MEMORY_STATE_LEAK           2  /* Potential memory leak */
+#  define MM_MEMORY_STATE_BROKEN         3  /* Heap corruption detected */
+
+#endif /* CONFIG_DEBUG_MM_HEAPINFO */
 
 #if CONFIG_MM_HEAP_MEMPOOL_THRESHOLD >= 0
 #  define CONFIG_MM_HEAP_MEMPOOL
@@ -332,7 +383,12 @@ void kmm_addregion(FAR void *heapstart, size_t heapsize);
 
 /* Functions contained in mm_malloc.c ***************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size) malloc_like1(2);
+#else
+FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size,
+                    mmaddress_t caller_retaddr) malloc_like1(2);
+#endif
 
 /* Functions contained in kmm_malloc.c **************************************/
 
@@ -362,8 +418,13 @@ void kmm_free(FAR void *mem);
 
 /* Functions contained in mm_realloc.c **************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
                      size_t size) realloc_like(3);
+#else
+FAR void *mm_realloc(FAR struct mm_heap_s *heap, FAR void *oldmem,
+                     size_t size, mmaddress_t caller_retaddr) realloc_like(3);
+#endif
 
 /* Functions contained in kmm_realloc.c *************************************/
 
@@ -373,8 +434,14 @@ FAR void *kmm_realloc(FAR void *oldmem, size_t newsize) realloc_like(2);
 
 /* Functions contained in mm_calloc.c ***************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_calloc(FAR struct mm_heap_s *heap, size_t n,
                     size_t elem_size) malloc_like2(2, 3);
+#else
+FAR void *mm_calloc(FAR struct mm_heap_s *heap, size_t n,
+                    size_t elem_size,
+                    mmaddress_t caller_retaddr) malloc_like2(2, 3);
+#endif
 
 /* Functions contained in kmm_calloc.c **************************************/
 
@@ -384,7 +451,12 @@ FAR void *kmm_calloc(size_t n, size_t elem_size) malloc_like2(1, 2);
 
 /* Functions contained in mm_zalloc.c ***************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_zalloc(FAR struct mm_heap_s *heap, size_t size) malloc_like1(2);
+#else
+FAR void *mm_zalloc(FAR struct mm_heap_s *heap, size_t size,
+                    mmaddress_t caller_retaddr) malloc_like1(2);
+#endif
 
 /* Functions contained in kmm_zalloc.c **************************************/
 
@@ -400,8 +472,14 @@ void kmm_memdump(FAR const struct mm_memdump_s *dump);
 
 /* Functions contained in mm_memalign.c *************************************/
 
+#ifdef CONFIG_SCHED_BACKTRACE
 FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
                       size_t size) malloc_like1(3);
+#else
+FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
+                      size_t size,
+                      mmaddress_t caller_retaddr) malloc_like1(3);
+#endif
 
 /* Functions contained in kmm_memalign.c ************************************/
 

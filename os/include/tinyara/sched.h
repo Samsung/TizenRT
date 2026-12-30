@@ -201,6 +201,13 @@
 #  define _SCHED_GETPPID()           getppid()
 #endif
 
+/* Heapinfo pid hashing: maps a pid/tid onto the heap's alloc_list[]
+ * index (see mm_heapinfo_utils.c).  Mirrors the TizenRT definitions.
+ */
+
+#define MAX_PID_MASK                 (CONFIG_MAX_TASKS - 1)
+#define PIDHASH(pid)                 ((pid) & MAX_PID_MASK)
+
 #define TCB_PID_OFF                  offsetof(struct tcb_s, pid)
 #define TCB_STATE_OFF                offsetof(struct tcb_s, task_state)
 #define TCB_PRI_OFF                  offsetof(struct tcb_s, sched_priority)

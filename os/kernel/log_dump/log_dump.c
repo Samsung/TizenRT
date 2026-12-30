@@ -320,9 +320,8 @@ static int log_dump_tobuffer(char ch, size_t *free_size)
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
 	*free_size = kmm_get_heap_free_size();
 #else
-	struct mallinfo mem;
+	struct mallinfo mem = kmm_mallinfo();
 
-	mem = kmm_mallinfo();
 	*free_size = mem.fordblks;
 #endif
 
