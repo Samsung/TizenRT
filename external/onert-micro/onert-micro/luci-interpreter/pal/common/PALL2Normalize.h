@@ -19,7 +19,7 @@
 #define LUCI_INTERPRETER_PAL_L2_NORMALIZE_COMMON_H
 
 #include "PALUtils.h"
-#include "tinyara/math.h"
+#include <math.h>
 
 namespace luci_interpreter_pal
 {
