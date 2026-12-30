@@ -62,8 +62,6 @@
 
 #define ADAM110_MIC_GAIN_MAX		255
 #define ADAM110_MIC_GAIN_DEFAULT	64  /* The default ADAM110 setting at 95 dB SPL is 0x40. This value corresponds to -12 dB and may need to be adjusted depending on the board configuration. */
-#define ADAM110_DEFAULT_SENSITIVITY	0xAAAA	/* > ADAM110_SENSITIVITY_MAX : not set by upper layer, keep FW default */
-#define ADAM110_SENSITIVITY_MAX		32767	/* FW thd max (FW compare value as is, FW clamps 0 ~ 32767) */
 #define ADAM110_DEFAULT_SAMPLE_SIZE 3840
 
 #define ADMA110_DIS_OFF				0x00
@@ -240,6 +238,20 @@ typedef enum {
 	WWD_MODEL_MAX
 } ai_wwd_detec_t;
 
+/* Bixby input and ADAM110 firmware threshold pairs by model. */
+static const uint16_t g_adam110_sensitivity_map[2][3][2] = {
+	[WWD_HIBIXBY] = {
+		{999, 417},		/* Low */
+		{996, 380},		/* Mid (default) */
+		{991, 333},		/* High */
+	},
+	[WWD_BIXBY] = {
+		{999, 445},		/* Low */
+		{996, 407},		/* Mid (default) */
+		{991, 352},		/* High */
+	},
+};
+
 /* AI Data */
 typedef enum {
 	AI_DATA_TYPE_SEAMLESS_R = 	0x01,		/* Keyword Detect Seamless data MIC Right */
@@ -301,7 +313,7 @@ struct adam110_dev_s {
 	uint32_t sample_size;
 	volatile bool fw_loaded;
 	uint8_t dsp_flow;
-	uint16_t sensitivity;
+	ai_model_thd_t sensitivity_preset;
 	uint32_t total_size;
 
 #ifdef CONFIG_PM
