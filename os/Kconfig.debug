@@ -2423,6 +2423,58 @@ config DEBUG_CHECK_FRAGMENTATION
 	---help---
 		Count the number of freed memory segments with the range from size 2^n to 2^(n+1).
 
+config MM_CHECK_CORRUPTION_ON_DUMP
+	bool "Check heap integrity before heap info dump"
+	default n
+	depends on DEBUG_MM_HEAPINFO
+	---help---
+		Walk the heap node chain (forward and backward) before dumping
+		the heap usage and report (and assert on) nodes whose size or
+		preceding-size fields are inconsistent.  The corrupted area is
+		dumped before returning.
+
+config MM_DUMP_CORRPUTED_HEAP
+	bool "Dump full heap region on corruption"
+	default n
+	depends on MM_CHECK_CORRUPTION_ON_DUMP
+	---help---
+		Dump the whole heap region when corruption is detected, instead
+		of only the area around the corrupt node.
+
+config MM_MANAGE_ALLOCFAIL
+	bool "Manage allocation failure"
+	default n
+	---help---
+		On heap allocation failure, print the requested size,
+		alignment, caller address and the heap status (mallinfo
+		and heapinfo summary).
+
+config MM_ASSERT_ON_FAIL
+	bool "Assert when heap allocation fails"
+	default n
+	depends on MM_MANAGE_ALLOCFAIL
+	---help---
+		Write the reboot reason and make assert (panic) when a
+		heap allocation fails.
+
+config MEM_LEAK_CHECKER
+	bool "Memory leak checker"
+	default n
+	depends on DEBUG_MM_HEAPINFO
+	---help---
+		Scan the heap for allocated blocks that are not referenced
+		by any task stack, global or static area, and report them
+		as potential memory leaks.
+
+config MEM_LEAK_CHECKER_MAX_ALLOC_COUNT
+	int "Memory leak checker maximum allocation count"
+	default 2048
+	depends on MEM_LEAK_CHECKER
+
+config MEM_LEAK_CHECKER_HASH_TABLE_SIZE
+	int "Memory leak checker hash table size"
+	default 1024
+	depends on MEM_LEAK_CHECKER
 config DEBUG_MM_FREEINFO
 	bool "Heap free debug option"
 	default n
