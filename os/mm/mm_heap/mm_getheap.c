@@ -182,6 +182,35 @@ char *mm_get_app_heap_name(void *address)
 }
 #endif
 
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED) && \
+	defined(__KERNEL__)
+/****************************************************************************
+ * Name: mm_task_heap
+ *
+ * Description:
+ *   Resolve the heap that kernel-side user allocations (kumm_* / the libc
+ *   malloc family, EL0 task stacks) must target: the per-binary heap that
+ *   the loader stamped into the current task's tcb (tcb->uheap).  Kernel
+ *   tasks and pre-loader context have no binary heap and fall back to the
+ *   kernel heap.  Legacy TizenRT equivalent: the BASE_HEAP macro expanding
+ *   to sched_self()->uheap.
+ *
+ ****************************************************************************/
+
+#include "sched/sched.h"
+
+FAR struct mm_heap_s *mm_task_heap(void)
+{
+	FAR struct tcb_s *tcb = this_task();
+
+	if (tcb != NULL && tcb->uheap != NULL) {
+		return (FAR struct mm_heap_s *)tcb->uheap;
+	}
+
+	return (FAR struct mm_heap_s *)KRN_HEAP;
+}
+#endif
+
 /****************************************************************************
  * Name: mm_get_heap
  *

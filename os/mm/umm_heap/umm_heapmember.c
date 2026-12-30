@@ -69,5 +69,11 @@
 
 bool umm_heapmember(FAR void *mem)
 {
-	return mm_heapmember(USR_HEAP, mem);
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
+
+	if (heap == NULL) {
+		return false;
+	}
+
+	return mm_heapmember(heap, mem);
 }

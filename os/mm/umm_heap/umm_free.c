@@ -44,6 +44,7 @@
 #include <tinyara/config.h>
 
 #include <stdlib.h>
+#include <debug.h>
 
 #include <tinyara/mm/mm.h>
 
@@ -65,5 +66,21 @@
 #undef free
 void free(FAR void *mem)
 {
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED) && \
+    defined(__KERNEL__)
+	/* No single user heap exists in the binary-separation model: resolve
+	 * the owning heap from the address (per-binary heap registry or the
+	 * kernel heap), like the legacy free(). */
+
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)mm_get_heap(mem);
+
+	if (heap == NULL) {
+		mdbg("Failed to free address %p\n", mem);
+		return;
+	}
+
+	mm_free(heap, mem);
+#else
 	mm_free(USR_HEAP, mem);
+#endif
 }

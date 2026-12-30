@@ -158,7 +158,8 @@ typedef uintptr_t mmaddress_t;
  */
 
 #undef MM_KERNEL_USRHEAP_INIT
-#if !defined(CONFIG_BUILD_KERNEL) && defined(__KERNEL__)
+#if !defined(CONFIG_BUILD_KERNEL) && defined(__KERNEL__) && \
+	!defined(CONFIG_APP_BINARY_SEPARATION)
 #  define MM_KERNEL_USRHEAP_INIT 1
 #endif
 
@@ -198,6 +199,21 @@ typedef uintptr_t mmaddress_t;
 /* Otherwise, the user heap data structures are in common .bss */
 
 #  define USR_HEAP g_mmheap
+#endif
+
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_BUILD_PROTECTED) && \
+    defined(__KERNEL__)
+/* Legacy TizenRT binary-separation heap model (legacy mm.h: "BASE_HEAP
+ * ((struct mm_heap_s *)((struct tcb_s *)sched_self())->uheap)"):
+ * there is no boot-time base user heap.  Kernel-side user allocations
+ * (the kumm_ / libc malloc family, EL0 task stacks) target the heap of
+ * the binary the current task belongs to, stamped into tcb_s.uheap by
+ * the loader (exec_module / nxtask_init / pthread_create).  Kernel
+ * tasks (uheap == NULL) fall back to the kernel heap.
+ */
+
+FAR struct mm_heap_s *mm_task_heap(void);
+#  define BASE_HEAP mm_task_heap()
 #endif
 
 #ifdef CONFIG_MM_KERNEL_HEAP

@@ -36,6 +36,7 @@ extern struct mm_heap_s g_kmmheap[CONFIG_KMM_NHEAPS];
  * Private Function Prototypes
  ****************************************************************************/
 
+
 static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg);
 static ssize_t mminfo_read(FAR struct file *filep, FAR char *buffer, size_t len);
 static ssize_t mminfo_write(FAR struct file *filep, FAR const char *buffer, size_t len);
@@ -84,6 +85,10 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 #endif
 
 	/* Handle built-in ioctl commands */
+#if defined(CONFIG_DEBUG_MM_HEAPINFO)
+    heapinfo_option_t *option;
+    struct mm_heap_s *heap = NULL;
+#endif
 
 	switch (cmd) {
 	case MMINFOIOC_HEAP:
@@ -92,14 +97,7 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 #ifdef CONFIG_CAN_PASS_STRUCTS
 		mem = kmm_mallinfo();
 #else
-		(void)kmm_mallinfo(&mem);
-#endif
-#else
-#ifdef CONFIG_CAN_PASS_STRUCTS
-		mem = kumm_mallinfo();
-#else
-		(void)kumm_mallinfo(&mem);
-#endif
+		mem = mm_mallinfo((FAR struct mm_heap_s *)USR_HEAP);
 #endif
 		*retmem = mem;
 		break;
@@ -108,13 +106,19 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 		option = (heapinfo_option_t *)arg;
 		switch (option->heap_type) {
 		case HEAPINFO_HEAP_TYPE_KERNEL:
-			heap = g_kmmheap;
+			heap = (FAR struct mm_heap_s *)KRN_HEAP;
 			break;
 #ifdef CONFIG_APP_BINARY_SEPARATION
 		case HEAPINFO_HEAP_TYPE_BINARY:
 			heap = mm_get_app_heap_with_name(option->app_name);
 			break;
 #endif
+		case HEAPINFO_HEAP_TYPE_USER:
+			/* Flat build: the heap where user tasks' malloc() memory
+			 * lives, user app leaks are found by walking this heap.
+			 */
+			heap = (FAR struct mm_heap_s *)USR_HEAP;
+			break;
 
 		default:
 			break;
@@ -128,31 +132,29 @@ static int mminfo_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 			break;
 		}
 		if (option->mode == HEAPINFO_INIT_PEAK) {
-			heap->peak_alloc_size = 0;
+			heapinfo_reset_peak(heap);
 			break;
 		}
-#if CONFIG_KMM_NHEAPS > 1
-		if (option->heap_type == HEAPINFO_HEAP_TYPE_KERNEL) {
-			int heap_idx;
-			for (heap_idx = HEAP_START_IDX; heap_idx <= HEAP_END_IDX; heap_idx++) {
-				printf("\n [HEAP %d]\n", heap_idx);
-				heapinfo_parse_heap(&heap[heap_idx], option->mode, option->pid);
-			}
-		} else
-#endif
-		{
-			heapinfo_parse_heap(heap, option->mode, option->pid);
-		}
-		break;
-#endif
-#ifdef CONFIG_APP_BINARY_SEPARATION
-	case MMINFOIOC_MNG_ALLOCFAIL:
-		/* There is a single heap for user. So start and end indexes of heap are always 0. */
-		mm_manage_alloc_fail(BASE_HEAP, 0, 0, ((struct mm_alloc_fail_s *)arg)->size, ((struct mm_alloc_fail_s *)arg)->align, USER_HEAP, ((struct mm_alloc_fail_s *)arg)->caller);
-		break;
 
-	case MMINFOIOC_GC:
-		sched_garbagecollection();
+		heapinfo_parse_heap(heap, option->mode, option->pid);
+		break;
+#endif
+#if defined(CONFIG_APP_BINARY_SEPARATION) && defined(CONFIG_MM_MANAGE_ALLOCFAIL)
+	case MMINFOIOC_MNG_ALLOCFAIL:
+		/* Binary separation has no single user heap: attribute the
+		 * failure to the heap of the task that raised it (this ioctl
+		 * runs in the faulting task's context); flat/other builds
+		 * keep USR_HEAP.
+		 */
+#if defined(CONFIG_BUILD_PROTECTED) && defined(__KERNEL__)
+		mm_manage_alloc_fail(mm_task_heap(),
+#else
+		mm_manage_alloc_fail((FAR struct mm_heap_s *)USR_HEAP,
+#endif
+			(size_t)((struct mm_alloc_fail_s *)arg)->size,
+			(size_t)((struct mm_alloc_fail_s *)arg)->align,
+			MM_HEAP_TYPE_USER,
+			(mmaddress_t)((struct mm_alloc_fail_s *)arg)->caller);
 		break;
 #endif
 	default:

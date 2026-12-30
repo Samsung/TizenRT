@@ -590,6 +590,17 @@ struct tcb_s {
 
 	FAR struct task_group_s *group;        /* Pointer to shared task group    */
 
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Binary separation lists (per-binary realtime/non-realtime tasks) *******/
+
+	FAR struct tcb_s *bin_flink;           /* Doubly linked list per binary   */
+	FAR struct tcb_s *bin_blink;
+
+	FAR void *uheap;                       /* Heap of the binary this task
+	                                        * belongs to (stamped by the
+	                                        * loader; legacy tcb->uheap) */
+#endif
+
 	/* Group membership *******************************************************/
 
 #ifdef HAVE_GROUP_MEMBERS

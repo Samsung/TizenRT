@@ -61,5 +61,11 @@
 
 void umm_checkcorruption(void)
 {
-	mm_checkcorruption(USR_HEAP);
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
+
+	if (heap == NULL) {
+		return;
+	}
+
+	mm_checkcorruption(heap);
 }

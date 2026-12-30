@@ -68,5 +68,11 @@ unsigned long g_mm_seqno;
 
 void umm_memdump(FAR const struct mm_memdump_s *dump)
 {
-	mm_memdump(USR_HEAP, dump);
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)UMM_HEAP;
+
+	if (heap == NULL) {
+		return;
+	}
+
+	mm_memdump(heap, dump);
 }
