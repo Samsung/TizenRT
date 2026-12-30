@@ -220,9 +220,20 @@ typedef uintptr_t mmaddress_t;
 #  endif
 #  define MM_DUMP_ASSIGN(dump, node) \
     ((node) != NULL && (dump)->pid == (node)->pid)
-#  define MM_DUMP_LEAK(dump, node) \
+#  if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+#    define MM_DUMP_LEAK(dump, node) \
     ((node) != NULL && (dump)->pid == PID_MM_LEAK && (node)->pid >= 0 && \
      nxsched_get_tcb((node)->pid) == NULL)
+#  else
+   /* User-binary copy of the mm library (EL0): nxsched_get_tcb() is
+    * kernel-internal and not linked here.  Use the POSIX liveness probe
+    * kill(pid, 0) -> -ESRCH to decide the owning task is gone.  pid 0
+    * (idle) is never "gone", matching the kernel-side tcb check.
+    */
+#    define MM_DUMP_LEAK(dump, node) \
+    ((node) != NULL && (dump)->pid == PID_MM_LEAK && (node)->pid > 0 && \
+     kill((node)->pid, 0) == -ESRCH)
+#  endif
 #else
 #  define MM_DUMP_ALLOC(dump,node)  ((dump)->pid == PID_MM_ALLOC)
 #  define MM_DUMP_SEQNO(dump,node)  (true)
@@ -251,6 +262,36 @@ typedef uintptr_t mmaddress_t;
  ****************************************************************************/
 
 struct mm_heap_s; /* Forward reference */
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+/* Per-pid allocation accounting record, indexed by PIDHASH(pid) in
+ * struct mm_heap_s.alloc_list[] (see mm_heapinfo_utils.c).
+ */
+
+struct heapinfo_tcb_info_s {
+	int pid;
+	int curr_alloc_size;
+	int peak_alloc_size;
+	int num_alloc_free;
+};
+
+typedef struct heapinfo_tcb_info_s heapinfo_tcb_info_t;
+
+#ifdef CONFIG_HEAPINFO_USER_GROUP
+struct heapinfo_group_info_s {
+	int pid;
+	int group;
+	int stack_size;
+};
+
+struct heapinfo_group_s {
+	int curr_size;
+	int peak_size;
+	int stack_size;
+	int heap_size;
+};
+#endif
+#endif
 
 struct mm_heap_config_s {
 	/* If heap == NULL, means use the heap memory ([start, start + size])
@@ -552,13 +593,39 @@ struct mallinfo_task kmm_mallinfo_task(FAR const struct malltask *task);
 
 bool kmm_is_locked(void);
 
-/* Heap info debug helpers ***************************************************/
+/* TizenRT driver-compatibility macros.  Board code (rtl8730e os_dep,
+ * bluetooth osif, log_dump, ...) calls these under CONFIG_DEBUG_MM_HEAPINFO
+ * to attribute an allocation to its real owner.  With the heapinfo port
+ * enabled (struct mm_allocnode_s records the caller in backtrace[0] and
+ * mm_heapinfo_utils.c is built) these map onto the real heapinfo helpers;
+ * without it they stay no-ops so the call sites keep compiling and linking.
+ */
 
 #ifdef CONFIG_DEBUG_MM_HEAPINFO
-void heapinfo_set_pid(void *address, pid_t pid);
-#  define DEBUG_SET_PID(mem, pid) heapinfo_set_pid(mem, pid)
+#  define DEBUG_SET_CALLER_ADDR(mem) \
+      heapinfo_set_caller_addr((mem), (mmaddress_t)__builtin_return_address(0))
+#  define DEBUG_SET_PID(mem, pid) \
+      heapinfo_set_pid((mem), (pid))
 #else
+#  define DEBUG_SET_CALLER_ADDR(mem)
 #  define DEBUG_SET_PID(mem, pid)
+#  define DEBUG_SET_CALLER_ADDR(mem)
+#endif
+
+#ifdef CONFIG_APP_BINARY_SEPARATION
+FAR struct mm_heap_s *mm_get_app_heap_with_name(FAR char *app_name);
+
+/* App-heap registry (mm_getheap.c, kernel copy).  binfmt registers each
+ * loaded user binary's private heap here so that heapinfo, the memory
+ * leak checker and the allocation-failure manager can resolve a heap by
+ * binary name (legacy TizenRT binary-separation contract, dropped by the
+ * NuttX 12.13.0 binfmt sync).
+ */
+
+void mm_initialize_app_heap_q(void);
+void mm_add_app_heap_list(FAR struct mm_heap_s *heap, FAR char *app_name);
+void mm_remove_app_heap_list(FAR struct mm_heap_s *heap);
+void mm_disable_app_heap_list(FAR struct mm_heap_s *heap);
 #endif
 
 /* Functions contained in mm_memdump.c **************************************/
@@ -601,6 +668,150 @@ void kmm_checkcorruption(void);
 void mm_notify_pressure(size_t remaining, size_t largest);
 #else
 #  define mm_notify_pressure(remaining, largest)
+#endif
+
+/* Functions contained in mm_heapinfo_utils.c / mm_heapinfo_parse_heap.c ***
+ * (TizenRT heapinfo port: per-node caller/pid tagging and per-pid
+ * allocation accounting.  Callers must hold the heap lock around the
+ * accounting helpers, exactly as the allocator internals do.)
+ */
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+struct mm_allocnode_s; /* Forward reference */
+
+/* Allocation-failure request passed to the mminfo driver
+ * (MMINFOIOC_MNG_ALLOCFAIL); mirrors the old TizenRT layout.
+ */
+
+struct mm_alloc_fail_s {
+	uint32_t size;
+	uint32_t align;
+	mmaddress_t caller;
+};
+
+void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid);
+void heapinfo_update_node(FAR struct mm_allocnode_s *node,
+                          mmaddress_t caller_retaddr);
+void heapinfo_set_caller_addr(FAR void *address, mmaddress_t caller_retaddr);
+
+/* Heap resolution helpers (mm_getheap.c) */
+
+struct mm_heap_s *mm_get_heap(FAR void *address);
+struct mm_heap_s *mm_get_heap_with_index(int index);
+int mm_get_index_of_heap(FAR void *mem);
+#ifdef CONFIG_APP_BINARY_SEPARATION
+struct mm_heap_s *mm_get_app_heap_with_name(FAR char *app_name);
+#endif
+void heapinfo_set_pid(FAR void *address, pid_t pid);
+
+/* Kernel-side allocation against an explicitly named user heap
+ * (umm_xalloc_user_at.c, built when CONFIG_MM_KERNEL_HEAP is set).
+ * These thin wrappers forward to the mm_* primitives and record the
+ * caller's return address for heapinfo accounting, following the
+ * CONFIG_SCHED_BACKTRACE convention used across the mm layer.
+ */
+
+void free_user_at(struct mm_heap_s *heap, void *mem);
+void *malloc_user_at(struct mm_heap_s *heap, size_t size);
+void *calloc_user_at(struct mm_heap_s *heap, size_t n, size_t elem_size);
+void *zalloc_user_at(struct mm_heap_s *heap, size_t size);
+void *realloc_user_at(struct mm_heap_s *heap, void *oldmem, size_t newsize);
+void *memalign_user_at(struct mm_heap_s *heap, size_t alignment, size_t size);
+
+void heapinfo_set_stack_node(FAR void *stack_ptr, pid_t pid);
+void heapinfo_exclude_stacksize(FAR void *stack_ptr);
+void heapinfo_peak_init(FAR struct mm_heap_s *heap);
+void heapinfo_reset_peak(FAR struct mm_heap_s *heap);
+void heapinfo_dealloc_tcbinfo(FAR void *address, pid_t pid);
+void heapinfo_dump_heap(FAR struct mm_heap_s *heap);
+
+/* Per-pid heap usage for procfs 'stat' (heapinfo_show_taskinfo table):
+ * sums the alloc_list records of pid across the internal heaps (user
+ * heap where task malloc() memory lives plus, when enabled, the kernel
+ * heap where its stack and kernel-side allocations are accounted).
+ * Returns 0 when at least one heap holds a live record for pid, -1
+ * otherwise.
+ */
+
+int mm_get_task_heap_usage(pid_t pid, FAR size_t *curr, FAR size_t *peak);
+
+int mm_check_heap_corruption(FAR struct mm_heap_s *heap);
+#else
+#  define heapinfo_parse_heap(h, m, p)
+#endif
+
+/* Heap size query APIs (mm_getsize.c) */
+
+size_t mm_get_largest_freenode_size(void);
+size_t mm_get_largest_freenode_size_of(FAR struct mm_heap_s *heap);
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+size_t mm_get_heap_free_size(void);
+size_t mm_get_heap_free_size_of(FAR struct mm_heap_s *heap);
+#endif
+
+size_t umm_get_largest_freenode_size(void);
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+size_t umm_get_heap_free_size(void);
+#endif
+
+#ifdef CONFIG_MM_KERNEL_HEAP
+size_t kmm_get_largest_freenode_size(void);
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+size_t kmm_get_heap_free_size(void);
+#endif
+
+struct mm_heap_s *kmm_get_baseheap(void);
+struct mm_heap_s *kmm_get_heap(FAR void *address);
+struct mm_heap_s *kmm_get_heap_with_index(int index);
+int kmm_get_index_of_heap(void *mem);
+#else /* !CONFIG_MM_KERNEL_HEAP */
+
+/* Flat, single-heap build: the kernel heap IS the user heap
+ * (KRN_HEAP == USR_HEAP == g_mmheap, see above).  Provide the TizenRT
+ * kernel-heap query APIs as aliases onto the user-heap implementations so
+ * existing callers (mem_leak_checker, stackinfo_save_terminated, board
+ * drivers) keep compiling and linking without CONFIG_MM_KERNEL_HEAP.
+ */
+
+#  define kmm_get_baseheap()           ((FAR struct mm_heap_s *)USR_HEAP)
+#  define kmm_get_largest_freenode_size() umm_get_largest_freenode_size()
+#  ifdef CONFIG_DEBUG_MM_HEAPINFO
+#    define kmm_get_heap(a)            mm_get_heap((FAR void *)(a))
+#    define kmm_get_heap_with_index(i) mm_get_heap_with_index(i)
+#    define kmm_get_index_of_heap(m)   mm_get_index_of_heap((FAR void *)(m))
+#    define kmm_get_heap_free_size()   umm_get_heap_free_size()
+#  endif
+#endif /* CONFIG_MM_KERNEL_HEAP */
+
+/* Allocation-failure management (mm_manage_allocfail.c) */
+
+/* Heap-type ids are needed by the failure-dump helpers even when the
+ * management feature itself is disabled (the dump compiles kernel-side
+ * unconditionally). */
+
+#define MM_HEAP_TYPE_USER             0
+#define MM_HEAP_TYPE_KERNEL           1
+
+#ifdef CONFIG_MM_MANAGE_ALLOCFAIL
+#if defined(CONFIG_APP_BINARY_SEPARATION) && !defined(__KERNEL__)
+/* User binaries have no kernel heap access: route the failure report to
+ * the kernel through the mminfo driver ioctl (legacy mm.h contract). */
+
+void mm_ioctl_alloc_fail(size_t size, size_t align, mmaddress_t caller);
+#define mm_manage_alloc_fail(h, s, a, t, c) 	do { \
+							(void)(h); \
+							(void)(t); \
+							mm_ioctl_alloc_fail((s), (a), (c)); \
+						} while (0)
+#else
+void mm_manage_alloc_fail(FAR struct mm_heap_s *heap, size_t size, size_t align, int heap_type, mmaddress_t caller);
+#endif
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+mmaddress_t heapinfo_get_caller_addr(void);
+#define MM_ALLOCFAIL_CALLER           heapinfo_get_caller_addr()
+#else
+#define MM_ALLOCFAIL_CALLER           ((mmaddress_t)0)
+#endif
 #endif
 
 #undef EXTERN

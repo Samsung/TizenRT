@@ -349,6 +349,16 @@ struct mm_heap_s {
 
 	size_t mm_curused;
 
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Heapinfo accounting: current / peak total allocated size and
+	 * per-pid allocation records indexed by PIDHASH(pid).
+	 */
+
+	size_t peak_alloc_size;
+	size_t total_alloc_size;
+	heapinfo_tcb_info_t alloc_list[CONFIG_MAX_TASKS];
+#endif
+
 	/* The first and last allocated nodes of each region */
 
 	FAR struct mm_allocnode_s *mm_heapstart[CONFIG_MM_REGIONS];

@@ -219,18 +219,39 @@ void mm_addregion(FAR struct mm_heap_s *heap, FAR void *heapstart,
 	 */
 
 	heap->mm_heapstart[idx]          = (FAR struct mm_allocnode_s *)heapbase;
-	MM_ADD_BACKTRACE(heap, heap->mm_heapstart[idx]);
+	MM_ADD_BACKTRACE(heap, heap->mm_heapstart[idx],0);
 	heap->mm_heapstart[idx]->size    = MM_SIZEOF_ALLOCNODE | MM_ALLOC_BIT;
+	heap->mm_heapstart[idx]->preceding = 0;
 	node                             = (FAR struct mm_freenode_s *)
 	                                   (heapbase + MM_SIZEOF_ALLOCNODE);
 	DEBUGASSERT((((uintptr_t)node + MM_SIZEOF_ALLOCNODE) % MM_ALIGN) == 0);
 	node->size                       = heapsize - 2 * MM_SIZEOF_ALLOCNODE;
+	node->preceding                  = MM_SIZEOF_ALLOCNODE;
 	heap->mm_heapend[idx]            = (FAR struct mm_allocnode_s *)
 	                                   (heapend - MM_SIZEOF_ALLOCNODE);
 	heap->mm_heapend[idx]->size      = MM_SIZEOF_ALLOCNODE | MM_ALLOC_BIT |
 	                                   MM_PREVFREE_BIT;
 	heap->mm_heapend[idx]->preceding = node->size;
-	MM_ADD_BACKTRACE(heap, heap->mm_heapend[idx]);
+	MM_ADD_BACKTRACE(heap, heap->mm_heapend[idx],0);
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Seed the heapinfo bookkeeping fields of the three nodes created
+	 * above.  MM_ADD_BACKTRACE() only tags the pid (and is a no-op when
+	 * CONFIG_MM_BACKTRACE < 0), and nothing on the allocation paths ever
+	 * writes these fields for the guard nodes.  Without this, tools would
+	 * decode leftover boot-time garbage as pid / caller address.
+	 */
+
+	heap->mm_heapstart[idx]->pid = 0;
+	heap->mm_heapstart[idx]->backtrace[0] = NULL;
+	heap->mm_heapstart[idx]->memory_state = 0;
+	((FAR struct mm_allocnode_s *)node)->pid = 0;
+	((FAR struct mm_allocnode_s *)node)->backtrace[0] = NULL;
+	((FAR struct mm_allocnode_s *)node)->memory_state = 0;
+	heap->mm_heapend[idx]->pid = 0;
+	heap->mm_heapend[idx]->backtrace[0] = NULL;
+	heap->mm_heapend[idx]->memory_state = 0;
+#endif
 
 #undef idx
 
@@ -331,6 +352,19 @@ mm_initialize_heap(FAR const struct mm_heap_config_s *config)
 	/* Add the initial region of memory to the heap */
 
 	heap->mm_curused = sizeof(struct mm_heap_s);
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Heapinfo: mark all per-pid accounting slots as unused */
+
+	{
+		int j;
+
+		for (j = 0; j < CONFIG_MAX_TASKS; j++) {
+			heap->alloc_list[j].pid = HEAPINFO_INIT_INFO;
+		}
+	}
+#endif
+
 	mm_addregion(heap, heapstart, heapsize);
 
 #if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_MEMINFO)

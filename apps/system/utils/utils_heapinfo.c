@@ -224,7 +224,7 @@ int utils_heapinfo(int argc, char **args)
 		goto usage;
 	}
 
-	while ((opt = getopt(argc, args, "ikb:d:ap:fgr")) != ERROR) {
+	while ((opt = getopt(argc, args, "ikb:d:ap:fgru")) != ERROR) {
 		switch (opt) {
 		/* i : initialize the peak allocated memory size. */
 		case 'i':
@@ -236,6 +236,15 @@ int utils_heapinfo(int argc, char **args)
 			options.heap_type = HEAPINFO_HEAP_TYPE_KERNEL;
 			bin_selected = true;
 			break;
+#if defined(CONFIG_MM_KERNEL_HEAP) && !defined(CONFIG_APP_BINARY_SEPARATION)
+		/* u : select the user heap.  Only a distinct pool when a dedicated
+		 * kernel heap is configured; otherwise both types share one heap.
+		 */
+		case 'u':
+			options.heap_type = HEAPINFO_HEAP_TYPE_USER;
+			bin_selected = true;
+			break;
+#endif
 #ifdef CONFIG_APP_BINARY_SEPARATION
 		case 'b':
 			options.heap_type = HEAPINFO_HEAP_TYPE_BINARY;
@@ -256,6 +265,10 @@ int utils_heapinfo(int argc, char **args)
 				options.heap_type = HEAPINFO_HEAP_TYPE_BINARY;
 				strncpy(options.app_name, optarg, BIN_NAME_MAX - 1);
 				options.app_name[BIN_NAME_MAX - 1] = '\0';
+			}
+#elif defined(CONFIG_MM_KERNEL_HEAP) && !defined(CONFIG_BUILD_PROTECTED)
+			else if (strncmp(optarg, "user", 5) == 0) {
+				options.heap_type = HEAPINFO_HEAP_TYPE_USER;
 			}
 #endif
 			break;
@@ -298,6 +311,13 @@ int utils_heapinfo(int argc, char **args)
 
 #ifdef CONFIG_BUILD_PROTECTED
 	heapinfo_show_binname(init_flag, heap_name);
+#elif !defined(CONFIG_APP_BINARY_SEPARATION)
+	/* Flat build: a bare "heapinfo" dumps the kernel heap and then the
+	 * user heap below, label the kernel section the same way.
+	 */
+	if (!bin_selected) {
+		heapinfo_show_binname(init_flag, "KERNEL");
+	}
 #endif
 	heapinfo_fd = open(MMINFO_DRVPATH, O_RDWR);
 	if (heapinfo_fd < 0) {
@@ -338,6 +358,22 @@ int utils_heapinfo(int argc, char **args)
 			return ERROR;		
 		}
 #endif
+#if defined(CONFIG_MM_KERNEL_HEAP) && !defined(CONFIG_APP_BINARY_SEPARATION)
+		/* Flat build with a dedicated kernel heap: user tasks allocate from
+		 * the user heap (g_mmheap).  Walk / reset it too, otherwise user app
+		 * leaks (allocations of exited tasks) are never reported.  Without
+		 * CONFIG_MM_KERNEL_HEAP there is a single shared pool, which the
+		 * kernel-heap walk above already covered.
+		 */
+		options.heap_type = HEAPINFO_HEAP_TYPE_USER;
+		heapinfo_show_binname(init_flag, "USER");
+		ret = ioctl(heapinfo_fd, MMINFOIOC_PARSE, (int)&options);
+		if (ret == ERROR) {
+			printf("Heapinfo Fail, %d.\n", get_errno());
+			close(heapinfo_fd);
+			return ERROR;
+		}
+#endif
 	}
 	close(heapinfo_fd);
 
@@ -372,6 +408,11 @@ usage:
 #ifdef CONFIG_APP_BINARY_SEPARATION
 	printf(" -b BIN_NAME    Heap for BIN_NAME binary\n");
 #endif
+#endif
+#if defined(CONFIG_MM_KERNEL_HEAP) && !defined(CONFIG_APP_BINARY_SEPARATION)
+	printf("\nTargets:\n");
+	printf(" -k             Kernel Heap (default dumps kernel + user heap)\n");
+	printf(" -u             User Heap (tasks malloc from here)\n");
 #endif
 	printf("\nOptions:\n");
 	printf(" -a             Show the all allocation details\n");

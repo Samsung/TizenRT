@@ -292,12 +292,30 @@ FAR void *mm_memalign(FAR struct mm_heap_s *heap, size_t alignment,
 		heap->mm_maxused = heap->mm_curused;
 	}
 
+	#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Heapinfo: stamp the owner pid / caller return address and update
+	 * the per-pid accounting while the heap lock is still held.
+	 */
+
+#ifdef CONFIG_SCHED_BACKTRACE
+	heapinfo_update_node(node, 0);
+#else
+	heapinfo_update_node(node, caller_retaddr);
+#endif
+	heapinfo_add_size(heap, node->pid, (mmsize_t)size);
+	heapinfo_update_total_size(heap, (ssize_t)size, node->pid);
+#endif
+
 	sched_note_heap(NOTE_HEAP_ALLOC, heap, (FAR void *)alignedchunk, size,
 	                heap->mm_curused);
 
 	mm_unlock(heap);
 
-	MM_ADD_BACKTRACE(heap, node);
+#ifdef CONFIG_SCHED_BACKTRACE
+		MM_ADD_BACKTRACE(heap, node ,0);
+#else
+		MM_ADD_BACKTRACE(heap, node ,caller_retaddr);
+#endif
 
 	alignedchunk = (uintptr_t)kasan_unpoison((FAR const void *)alignedchunk,
 	                                         size - MM_ALLOCNODE_OVERHEAD);

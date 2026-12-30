@@ -150,6 +150,15 @@ void mm_delayfree(FAR struct mm_heap_s *heap, FAR void *mem, bool delay)
 
 	DEBUGASSERT(MM_NODE_IS_ALLOC(node));
 
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	/* Heapinfo: drop the per-pid accounting while the node still
+	 * carries its allocation stamp (pid and true size).
+	 */
+
+	heapinfo_subtract_size(heap, node->pid, (mmsize_t)nodesize);
+	heapinfo_update_total_size(heap, -(ssize_t)nodesize, node->pid);
+#endif
+
 	node->size &= ~MM_ALLOC_BIT;
 
 	/* Update heap statistics */

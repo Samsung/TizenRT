@@ -1,6 +1,5 @@
 /****************************************************************************
- *
- * Copyright 2022 Samsung Electronics All Rights Reserved.
+ * Copyright 2016 Samsung Electronics All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,57 +15,98 @@
  *
  ****************************************************************************/
 
-/************************************************************************
+/****************************************************************************
  * Included Files
- ************************************************************************/
+ ****************************************************************************/
 
 #include <tinyara/config.h>
+#include <debug.h>
 #include <tinyara/mm/mm.h>
 
-/* This is the kernel heap */
+#include "mm_heap/mm.h"
 
-struct mm_heap_s g_kmmheap[CONFIG_KMM_NHEAPS];
+#ifdef CONFIG_MM_KERNEL_HEAP
+
+#ifndef INVALID_HEAP_IDX
+#  define INVALID_HEAP_IDX (-1)
+#endif
 
 /************************************************************************
- * Public Functions
+ * Name: kmm_get_baseheap
+ *
+ * Description:
+ *   Returns the kernel heap structure.
+ *
  ************************************************************************/
+
 struct mm_heap_s *kmm_get_baseheap(void)
 {
-	return g_kmmheap;
+	return (struct mm_heap_s *)KRN_HEAP;
 }
 
 /************************************************************************
  * Name: kmm_get_heap
  *
  * Description:
- *   Returns the kernel heap structure.
+ *   Returns the kernel heap that owns the address, or NULL if the
+ *   address does not belong to the kernel heap.
  *
  ************************************************************************/
-struct mm_heap_s *kmm_get_heap(void *addr)
+
+struct mm_heap_s *kmm_get_heap(FAR void *address)
 {
-	return mm_get_heap(addr);
+	FAR struct mm_heap_s *heap = (FAR struct mm_heap_s *)KRN_HEAP;
+	int region;
+
+	if (heap == NULL || address == NULL) {
+		return NULL;
+	}
+
+	for (region = 0; region < CONFIG_MM_REGIONS; region++) {
+		if (address > (FAR void *)heap->mm_heapstart[region] &&
+			address < (FAR void *)heap->mm_heapend[region]) {
+			return (struct mm_heap_s *)heap;
+		}
+	}
+
+	return NULL;
 }
 
 /************************************************************************
  * Name: kmm_get_heap_with_index
  *
  * Description:
- *   Returns the kernel heap matched with index.
+ *   Returns the kernel heap matched with index.  The kernel has a
+ *   single heap object, so only index 0 is valid.
  *
  ************************************************************************/
+
 struct mm_heap_s *kmm_get_heap_with_index(int index)
 {
-	return mm_get_heap_with_index(index);
+	if (index == 0) {
+		return (struct mm_heap_s *)KRN_HEAP;
+	}
+
+	mdbg("heap index is out of range.\n");
+	return NULL;
 }
 
 /************************************************************************
  * Name: kmm_get_index_of_heap
  *
  * Description:
- *   Returns the kernel heap index.
+ *   Returns the kernel heap index of the memory, or INVALID_HEAP_IDX
+ *   if the memory does not belong to the kernel heap.
  *
  ************************************************************************/
+
 int kmm_get_index_of_heap(void *mem)
 {
-	return mm_get_index_of_heap(mem);
+	if (kmm_get_heap(mem) != NULL) {
+		return 0;
+	}
+
+	return INVALID_HEAP_IDX;
 }
+
+#endif /* CONFIG_MM_KERNEL_HEAP */

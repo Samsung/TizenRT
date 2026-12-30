@@ -329,6 +329,25 @@ FAR void *mm_malloc(FAR struct mm_heap_s *heap, size_t size,
 
 		node->size |= MM_ALLOC_BIT;
 		ret = (FAR void *)((FAR char *)node + MM_SIZEOF_ALLOCNODE);
+
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+		/* Heapinfo: stamp the owner pid / caller return address and
+		 * update the per-pid accounting while the heap lock is still
+		 * held (old TizenRT heapinfo behaviour; mirrors mm_memalign()).
+		 */
+
+#ifdef CONFIG_SCHED_BACKTRACE
+		heapinfo_update_node((FAR struct mm_allocnode_s *)node, 0);
+#else
+		heapinfo_update_node((FAR struct mm_allocnode_s *)node,
+		                     caller_retaddr);
+#endif
+		heapinfo_add_size(heap,
+		                  ((FAR struct mm_allocnode_s *)node)->pid,
+		                  (mmsize_t)nodesize);
+		heapinfo_update_total_size(heap, (ssize_t)nodesize,
+		                           ((FAR struct mm_allocnode_s *)node)->pid);
+#endif
 	}
 
 	DEBUGASSERT(ret == NULL || mm_heapmember(heap, ret));

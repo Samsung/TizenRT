@@ -134,6 +134,7 @@
 #define _PMBASE         (0x4800) /* TizenRT pm driver ioctl commands */
 #define _COMPBASE       (0x4900) /* compress ioctl commands */
 #define _SECLINKBASE    (0x4a00) /* seclink ioctl commands */
+#define _MMINFOBASE     (0x4b00) /* Mminfo driver ioctl commands */
 #define _WLIOCBASE      (0x8b00) /* Wireless modules ioctl network commands */
 
 /* boardctl() commands share the same number space */
@@ -880,9 +881,43 @@
 #define PMIOC_SUSPEND_COUNT   _PMIOC(0x0008)
 #define PMIOC_START           _PMIOC(0x0009)
 
+/* TizenRT mminfo driver ioctl definitions **********************************/
+
+#define _MMINFOIOCVALID(c)    (_IOC_TYPE(c) == _MMINFOBASE)
+#define _MMINFOIOC(nr)        _IOC(_MMINFOBASE, nr)
+
+#define MMINFOIOC_HEAP              _MMINFOIOC(0x0001)
+#define MMINFOIOC_PARSE             _MMINFOIOC(0x0002)
+#define MMINFOIOC_MNG_ALLOCFAIL     _MMINFOIOC(0x0003)
+#define MMINFOIOC_GC                _MMINFOIOC(0x0004)
+
 /* Compress driver ioctl definitions ****************************************/
 
 #define _COMPIOCVALID(c)      (_IOC_TYPE(c) == _COMPBASE)
+
+/* Mminfo driver ioctl commands *********************************************/
+
+/* TizenRT legacy note: these commands used base 0x2200 before the NuttX
+ * 12.13.0 sync, where that number space has since been assigned to the
+ * SPI driver.  The mminfo ioctls now live at their own base.
+ */
+
+#define _MMINFOBASE     (0x4a00) /* Mminfo device ioctl commands */
+
+#define _MMINFOIOCVALID(c)      (_IOC_TYPE(c) == _MMINFOBASE)
+#define _MMINFOIOC(nr)          _IOC(_MMINFOBASE, nr)
+
+#define MMINFOIOC_HEAP               _MMINFOIOC(0x0001)
+#define MMINFOIOC_PARSE              _MMINFOIOC(0x0002)
+#define MMINFOIOC_MNG_ALLOCFAIL      _MMINFOIOC(0x0003)
+#define MMINFOIOC_GC                 _MMINFOIOC(0x0004)
+
+/* TizenRT seclink device ioctl commands.
+ * Note: the legacy base was (0x2500) which is now used by _USBCBASE in the
+ * NuttX 12.13.0 ioctl space; seclink is moved to the free (0x4b00) slot.
+ */
+
+
 #define _COMPIOC(nr)          _IOC(_COMPBASE, nr)
 
 #define COMPIOC_COMPRESS           _COMPIOC(0x0001)

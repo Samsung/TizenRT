@@ -23,6 +23,7 @@
 #include <debug.h>
 #include <string.h>
 #include <tinyara/mm/mm.h>
+#include "mm_heap/mm.h"
 #ifdef CONFIG_MM_KERNEL_HEAP
 #include <tinyara/sched.h>
 #endif
@@ -33,6 +34,12 @@
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
+
+/* Index returned when an address does not lie in any known heap */
+
+#ifndef INVALID_HEAP_IDX
+#  define INVALID_HEAP_IDX  (-1)
+#endif
 
 /****************************************************************************
  * Public Variables
@@ -198,23 +205,40 @@ struct mm_heap_s *mm_get_heap(void *address)
 	}
 #else
 	/* User can only have single heap. */
-	return BASE_HEAP;
+	return (struct mm_heap_s *)USR_HEAP;
 #endif
 #endif
+
+/* NuttX holds a single user heap (g_mmheap) and, when the kernel heap
+ * is enabled, a single kernel heap (g_kmmheap); both are reached through
+ * the USR_HEAP / KRN_HEAP macros.  Search each heap's regions in turn.
+ */
+
+	FAR struct mm_heap_s *heap;
+	int region;
+
+	heap = (FAR struct mm_heap_s *)USR_HEAP;
+	if (heap != NULL) {
+		for (region = 0; region < CONFIG_MM_REGIONS; region++) {
+			if (address >= (FAR void *)heap->mm_heapstart[region] &&
+			    address < (FAR void *)heap->mm_heapend[region]) {
+				return heap;
+			}
+		}
+	}
 
 #ifdef CONFIG_MM_KERNEL_HEAP
-	int heap_idx;
-	int region_idx;
-	struct mm_heap_s *heap = kmm_get_baseheap();
-
-	for (heap_idx = 0; heap_idx < CONFIG_KMM_NHEAPS; heap_idx++) {
-		for (region_idx = 0; region_idx < CONFIG_KMM_REGIONS; region_idx++) {
-			if (address >= (FAR void *)heap[heap_idx].mm_heapstart[region_idx] && address < (FAR void *)heap[heap_idx].mm_heapend[region_idx]) {
-				return &heap[heap_idx];
+	heap = (FAR struct mm_heap_s *)KRN_HEAP;
+	if (heap != NULL) {
+		for (region = 0; region < CONFIG_MM_REGIONS; region++) {
+			if (address >= (FAR void *)heap->mm_heapstart[region] &&
+			    address < (FAR void *)heap->mm_heapend[region]) {
+				return heap;
 			}
 		}
 	}
 #endif
+
 	mdbg("No heap found for address %p\n", address);
 	return NULL;
 }
@@ -224,41 +248,60 @@ struct mm_heap_s *mm_get_heap(void *address)
  ****************************************************************************/
 struct mm_heap_s *mm_get_heap_with_index(int index)
 {
-	if (index >= CONFIG_KMM_NHEAPS) {
-		mdbg("heap index is out of range.\n");
-		return NULL;
+	if (index == 0) {
+		return (struct mm_heap_s *)USR_HEAP;
 	}
-	return &BASE_HEAP[index];
+
+#ifdef CONFIG_MM_KERNEL_HEAP
+	if (index == 1) {
+		return (struct mm_heap_s *)KRN_HEAP;
+	}
+#endif
+
+	mdbg("heap index is out of range.\n");
+	return NULL;
 }
 
 /****************************************************************************
  * Name: mm_get_index_of_heap
  ****************************************************************************/
+
 int mm_get_index_of_heap(void *mem)
 {
-	int heap_idx;
+	FAR struct mm_heap_s *heap;
+	int region;
+
 	if (mem == NULL) {
-		return 0;
-	}
-	if (BASE_HEAP == NULL) {
-		lldbg("BASE_HEAP NULL\n");
-		return 0;
+		return INVALID_HEAP_IDX;
 	}
 
-	for (heap_idx = 0; heap_idx < CONFIG_KMM_NHEAPS; heap_idx++) {
-		int region = 0;
-#if CONFIG_KMM_REGIONS > 1
-		for (; region < BASE_HEAP[heap_idx].mm_nregions; region++)
-#endif
-		{
-			/* A valid address from the user heap for this region would have to lie
+	heap = (FAR struct mm_heap_s *)USR_HEAP;
+	if (heap != NULL) {
+		for (region = 0; region < CONFIG_MM_REGIONS; region++) {
+			/* A valid address from this region would have to lie
 			 * between the region's two guard nodes.
 			 */
-			if ((mem > (void *)BASE_HEAP[heap_idx].mm_heapstart[region]) && (mem < (void *)BASE_HEAP[heap_idx].mm_heapend[region])) {
-				return heap_idx;
+
+			if (mem > (FAR void *)heap->mm_heapstart[region] &&
+			    mem < (FAR void *)heap->mm_heapend[region]) {
+				return 0;
 			}
 		}
 	}
-	/* The address does not lie in the user heaps */
+
+#ifdef CONFIG_MM_KERNEL_HEAP
+	heap = (FAR struct mm_heap_s *)KRN_HEAP;
+	if (heap != NULL) {
+		for (region = 0; region < CONFIG_MM_REGIONS; region++) {
+			if (mem > (FAR void *)heap->mm_heapstart[region] &&
+			    mem < (FAR void *)heap->mm_heapend[region]) {
+				return 1;
+			}
+		}
+	}
+#endif
+
+	/* The address does not lie in any known heap */
+
 	return INVALID_HEAP_IDX;
 }

@@ -59,6 +59,12 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
+/* <tinyara/sched.h> (public/app header) defines a PIDHASH() variant masked
+ * with MAX_PID_MASK.  The kernel pidhash table is sized by g_npidhash, so
+ * undefine any earlier definition before providing the kernel variant.
+ */
+
+#undef PIDHASH
 #define PIDHASH(pid)             ((pid) & (g_npidhash - 1))
 
 /* The state of a task is indicated both by the task_state field of the TCB

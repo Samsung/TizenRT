@@ -515,10 +515,25 @@ static ssize_t proc_entry_stat(FAR struct proc_file_s *procfile,
 	peak_stack = -1;
 #endif
 
-	/* Per-task heap usage is not tracked without the heap instrumentation */
+	/* Per-task heap usage from the heapinfo per-pid accounting */
 
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
+	{
+		size_t heap_curr;
+		size_t heap_peak;
+
+		if (mm_get_task_heap_usage(tcb->pid, &heap_curr, &heap_peak) == 0) {
+			curr_heap = (int)heap_curr;
+			peak_heap = (int)heap_peak;
+		} else {
+			curr_heap = -1;
+			peak_heap = -1;
+		}
+	}
+#else
 	curr_heap = -1;
 	peak_heap = -1;
+#endif
 
 #ifdef CONFIG_SCHED_HAVE_PARENT
 	ppid = tcb->group ? tcb->group->tg_ppid : -1;

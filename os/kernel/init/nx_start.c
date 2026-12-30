@@ -612,6 +612,15 @@ void nx_start(void)
 	iob_initialize();
 #endif
 
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* Initialize the app-heap registry: the binfmt loader registers
+	 * each loadable binary's DDR heap via mm_add_app_heap_list() and
+	 * the heapinfo per-binary dump walks this list (legacy os_start.c
+	 * placement, next to the kernel heap/region bring-up). */
+
+	mm_initialize_app_heap_q();
+#endif
+
 	/* Initialize the logic that determine unique process IDs. */
 
 	i = 1 << LOG2_CEIL(CONFIG_PID_INITIAL_COUNT);

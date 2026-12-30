@@ -85,6 +85,7 @@ include wqueue/Make.defs
 include hrtimer/Make.defs
 
 CFLAGS += ${INCDIR_PREFIX}$(TOPDIR)$(DELIM)kernel
+CFLAGS += ${INCDIR_PREFIX}$(TOPDIR)$(DELIM)mm
 
 
 AOBJS = $(ASRCS:.S=$(OBJEXT))

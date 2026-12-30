@@ -1,6 +1,5 @@
 /****************************************************************************
- *
- * Copyright 2022 Samsung Electronics All Rights Reserved.
+ * Copyright 2016 Samsung Electronics All Rights Reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,6 +14,7 @@
  * language governing permissions and limitations under the License.
  *
  ****************************************************************************/
+
 /****************************************************************************
  * Included Files
  ****************************************************************************/
@@ -24,121 +24,121 @@
 #include <sys/types.h>
 #include <tinyara/mm/mm.h>
 
-/****************************************************************************
- * Pre-processor Definitions
- ****************************************************************************/
+#include "mm_heap/mm.h"
 
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
 
-static size_t mm_get_largest_freesize_from_specific_heap(struct mm_heap_s *heap)
-{
-	size_t largest_size = 0;
-	struct mm_freenode_s *fnode;
-	int nodelist_idx = 0;
+/****************************************************************************
+ * Name: mm_get_largest_freesize_from_specific_heap
+ *
+ * Description:
+ *   Returns the largest free node size in the given heap.  Walks all the
+ *   free lists under the heap lock so the result is consistent.
+ *
+ ****************************************************************************/
 
-	/* Free nodes are sorted in a descending order,
-	 * so the first node in each nodelist is the largest within its nodelist.
+static size_t mm_get_largest_freesize_from_specific_heap(FAR struct mm_heap_s *heap)
+{
+	FAR struct mm_freenode_s *node;
+	size_t largest_size = 0;
+
+	if (heap == NULL) {
+		return 0;
+	}
+
+	mm_lock(heap);
+
+	/* This mm port (NuttX 12.13 redesign) keeps ONE size-ordered doubly
+	 * linked free list threaded through the mm_nodelist[] bucket heads and
+	 * NULL terminated at both ends; the bucket heads themselves appear on
+	 * the chain as zero-sized nodes (see mm_malloc.c's forward search and
+	 * mm_heapfree_largest() in mm_mallinfo.c).  Walk backwards from the
+	 * largest bucket head: the first non-zero sized node is the largest
+	 * free chunk.  (The legacy TizenRT walk assumed per-bucket CIRCULAR
+	 * lists with the head as sentinel; with the NULL-terminated chain that
+	 * walk ran off the end and dereferenced [NULL + 4].)
 	 */
-	for (nodelist_idx = MM_NNODES; nodelist_idx > 0; --nodelist_idx) {
-		fnode = heap->mm_nodelist[nodelist_idx].flink;
-		if (fnode && largest_size < fnode->size) {
-			/* If we meet the node, then it can be the largest free node. */
-			largest_size = fnode->size;
+
+	for (node = heap->mm_nodelist[MM_NNODES - 1].blink; node != NULL;
+	     node = node->blink) {
+		size_t nodesize = MM_SIZEOF_NODE(node);
+
+		if (nodesize != 0) {
+			largest_size = nodesize;
 			break;
 		}
 	}
+
+	mm_unlock(heap);
+
 	return largest_size;
+}
+
+/****************************************************************************
+ * Public Functions
+ ****************************************************************************/
+
+/****************************************************************************
+ * Name: mm_get_largest_freenode_size_of
+ *
+ * Description:
+ *   Returns the largest free node size of the given heap.
+ *   NOTE : The available size to allocate is smaller than
+ *         the return of this API, because of the size of alloc node.
+ *         available size = largest free size - MM_SIZEOF_ALLOCNODE
+ *
+ ****************************************************************************/
+
+size_t mm_get_largest_freenode_size_of(FAR struct mm_heap_s *heap)
+{
+	return mm_get_largest_freesize_from_specific_heap(heap);
 }
 
 /****************************************************************************
  * Name: mm_get_largest_freenode_size
  *
  * Description:
- *   Returns the largest free node size in the heap
+ *   Returns the largest free node size in the user heap.
+ *
  ****************************************************************************/
 
 size_t mm_get_largest_freenode_size(void)
 {
-	struct mm_heap_s *heap;
-	size_t largest_size = 0;
+	return mm_get_largest_freesize_from_specific_heap((FAR struct mm_heap_s *)USR_HEAP);
+}
 
-#ifdef __KERNEL__
-	size_t curheap_freesize;
-	int heap_idx;
-	heap = g_kmmheap;
-	struct mm_heap_s *target_heap;
+#ifdef CONFIG_DEBUG_MM_HEAPINFO
 
-	/* Kernel can have multi-heap, so traversing all n-heaps to check the largest. */
-	for (heap_idx = HEAP_START_IDX; heap_idx <= HEAP_END_IDX; heap_idx++) {
-		target_heap = &heap[heap_idx];
-		curheap_freesize = mm_get_largest_freesize_from_specific_heap(target_heap);
-		if (curheap_freesize > largest_size) {
-			largest_size = curheap_freesize;
-		}
-	}
-#else
-#if CONFIG_TASK_NAME_SIZE > 0
-	char appname[CONFIG_TASK_NAME_SIZE + 1] = { 0 };
-#endif
-	/* User can only have single heap. */
-	heap = BASE_HEAP;
-	if (!heap) {
-#if CONFIG_TASK_NAME_SIZE > 0
-		prctl(PR_GET_NAME, appname);
-		mdbg("Failed to retrieve the %s heap region.\n", appname);
-#else
-		mdbg("Failed to retrieve the app heap region.\n");
-#endif
+/****************************************************************************
+ * Name: mm_get_heap_free_size_of
+ *
+ * Description:
+ *   Returns free size in the given heap.
+ *
+ ****************************************************************************/
+
+size_t mm_get_heap_free_size_of(FAR struct mm_heap_s *heap)
+{
+	if (heap == NULL) {
 		return 0;
 	}
-	largest_size = mm_get_largest_freesize_from_specific_heap(heap);
-#endif
 
-	return largest_size;
+	return heap->mm_heapsize - heap->total_alloc_size;
 }
 
 /****************************************************************************
  * Name: mm_get_heap_free_size
  *
  * Description:
- *   Returns free size in the heap
+ *   Returns free size in the user heap.
+ *
  ****************************************************************************/
-#ifdef CONFIG_DEBUG_MM_HEAPINFO
+
 size_t mm_get_heap_free_size(void)
 {
-	struct mm_heap_s *heap;
-
-#ifdef __KERNEL__
-	size_t free_size = 0;
-	int heap_idx;
-	heap = g_kmmheap;
-	struct mm_heap_s *target_heap;
-
-	/* Kernel can have multi-heap, so traversing all n-heaps and add all free sizes. */
-	for (heap_idx = HEAP_START_IDX; heap_idx <= HEAP_END_IDX; heap_idx++) {
-		target_heap = &heap[heap_idx];
-		free_size += (target_heap->mm_heapsize - target_heap->total_alloc_size);
-	}
-
-	return free_size;
-#else
-#if CONFIG_TASK_NAME_SIZE > 0
-	char appname[CONFIG_TASK_NAME_SIZE + 1] = { 0 };
-#endif
-	/* User can only have single heap. */
-	heap = BASE_HEAP;
-	if (!heap) {
-#if CONFIG_TASK_NAME_SIZE > 0
-		prctl(PR_GET_NAME, appname);
-		mdbg("Failed to retrieve the %s heap region.\n", appname);
-#else
-		mdbg("Failed to retrieve the app heap region.\n");
-#endif
-		return 0;
-	}
-	return (heap->mm_heapsize - heap->total_alloc_size);
-#endif
+	return mm_get_heap_free_size_of((FAR struct mm_heap_s *)USR_HEAP);
 }
-#endif
+
+#endif /* CONFIG_DEBUG_MM_HEAPINFO */
