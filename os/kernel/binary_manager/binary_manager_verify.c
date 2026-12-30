@@ -232,6 +232,15 @@ int binary_manager_read_header(int type, char *devpath, uint32_t part_addr, void
 		 */
 		size_t max_bufsize = (size_t)mallinfo().mxordblk / 2;
 #endif
+		if (max_bufsize == 0) {
+			/* Heap not ready (or completely exhausted): sizing the CRC
+			 * buffer off 0 would make crc_bufsize 0 and spin forever in
+			 * the read loop below. Fail the verification instead.
+			 */
+			bmdbg("No free heap node to size the CRC buffer\n");
+			ret = BINMGR_OUT_OF_MEMORY;
+			goto errout;
+		}
 		crc_bufsize = crc_bufsize < max_bufsize ? crc_bufsize : max_bufsize;
 		crc_buffer = (uint8_t *)kmm_malloc(crc_bufsize);
 		if (!crc_buffer) {
