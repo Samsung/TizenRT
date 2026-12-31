@@ -57,6 +57,7 @@ config TC_KN_ALL
 	select ITC_KERNEL_SCHED
 	select ITC_KERNEL_TIMER
 	select ITC_KERNEL_PTHREAD
+	select STC_KERNEL_SCHED if RR_INTERVAL != 0
 
 config TC_KERNEL_CLOCK
 	bool "Clock"
@@ -269,9 +270,9 @@ config STC_KERNEL_SCHED
 
 		These assert on scheduler behaviour under a controlled workload
 		rather than on API return values, so they measure over windows of
-		seconds rather than milliseconds.  They are deliberately not
-		selected by TC_KN_ALL; enable them for a nightly or on demand run
-		rather than for a per commit gate.
+		seconds rather than milliseconds.  TC_KN_ALL selects them only
+		when round robin timeslices are configured (RR_INTERVAL != 0),
+		which the scenarios require.
 
 endif #EXAMPLES_TESTCASE_KERNEL
 
