@@ -253,8 +253,11 @@ int virtkey_poll(FAR struct file *filep, FAR struct pollfd *fds, bool setup)
 		eventset = 0;
 		(void)virtkey_takesem(&dev->datasem, false);
 
-		/* use poll only for reading events */
-		if (dev->tail != dev->head) {
+		/* use poll only for reading events.
+		 * head == tail both when the buffer is empty and when it is full,
+		 * so check the number of stored events instead.
+		 */
+		if (dev->size != 0) {
 			eventset |= (fds->events & POLLIN);
 		}
 
