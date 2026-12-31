@@ -335,12 +335,13 @@ typedef struct {
 wifi_manager_result_e wifi_manager_init(wifi_manager_cb_s *wmcb);
 
 /**
- * @brief Reinitialize Wi-Fi Manager WITHOUT re-initializing the Wi-Fi driver.
+ * @brief Reinitialize Wi-Fi Manager for the reset path, preserving callbacks.
  * @details @b #include <wifi_manager/wifi_manager.h>
- *          Used only for the Wi-Fi reset path. The driver stays initialized
- *          (deinit performs a driver reset, not a full de-init), so this
- *         restores framework state without calling
- *          wifi_utils_init(). Must be called from the UNINITIALIZED state.
+ *          A typical reset deinitializes the driver, then calls wifi_utils_init()
+ *          to reinitialize it, as on BK7239N. On RTL8730E, deinit calls
+ *          wifi_reset() and leaves the driver initialized, so reinit only
+ *          restores framework state.
+ *          Call from the UNINITIALIZED state.
  * @param[in] wmcb callback functions called when wi-fi events happen
  * @return On success, WIFI_MANAGER_SUCCESS (i.e., 0) is returned. On failure, non-zero value is returned.
  * @API_type: synchronous

@@ -56,9 +56,16 @@ void preference_signal_cb(int signo)
 			break;
 		}
 		nbytes = mq_receive(mqfd, (char *)&data, sizeof(preference_callback_t), NULL);
-		if (nbytes == sizeof(preference_callback_t) && data.cb_func != NULL) {
-			/* Execute callback function */
-			data.cb_func(data.key, data.cb_data);
+		if (nbytes == sizeof(preference_callback_t)) {
+			if (data.cb_func != NULL) {
+				/* Execute callback function - data.key is valid only
+				 * during the callback; it is released right after. */
+				data.cb_func(data.key, data.cb_data);
+			} else {
+				prefdbg("Notification without callback\n");
+			}
+			/* Free the key copy allocated by the kernel sender */
+			PREFERENCE_FREE(data.key);
 		} else {
 			prefdbg("receive ERROR, ret %d errno %d\n", nbytes, get_errno());
 		}

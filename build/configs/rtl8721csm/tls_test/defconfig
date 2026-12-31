@@ -965,6 +965,7 @@ CONFIG_SCHED_LPWORKSTACKSIZE=2048
 # Debug Options
 #
 # CONFIG_DEBUG is not set
+CONFIG_ASSERT_INFO_STR_SIZE=128
 
 #
 # Stack Debug Options

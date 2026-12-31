@@ -104,6 +104,7 @@ void preference_send_cb_msg(int type, const char *key)
 	mqd_t send_mq;
 	struct mq_attr attr;
 	char q_name[PREFERENCE_CBMQ_LEN];
+	char *key_copy;
 	key_cb_node_t *node;
 	key_cb_list_t *list;
 	preference_callback_t data;
@@ -118,13 +119,21 @@ void preference_send_cb_msg(int type, const char *key)
 		return;
 	}
 
+	/* The message queue transports only the struct bytes (mq_dosend()
+	 * copies them into its own message node), so carry a heap copy of
+	 * the key: the setter's key buffer may be gone by the time the
+	 * receiver dereferences it after SIG_PREFERENCE.  Ownership of the
+	 * copy transfers to the queued message when mq_send() succeeds -
+	 * the receiver frees it in preference_signal_cb(); until then the
+	 * sender is responsible for freeing it.
+	 */
+	memset(&data, 0, sizeof(preference_callback_t));
+	data.type = type;
+
 	/* Traverse through the list of callbacks */
 	node = (key_cb_node_t *)sq_peek(&list->cb_list);
 	while (node) {
 		/* Create message queue to receive notification messages */
-		data.key = key;
-		data.cb_func = node->cb_func;
-		data.cb_data = node->cb_data;
 		snprintf(q_name, PREFERENCE_CBMQ_LEN, "%s%d", PREFERENCE_CBMSG_MQ, node->pid);
 		send_mq = mq_open(q_name, O_WRONLY | O_CREAT, 0666, &attr);
 		if (send_mq == (mqd_t)ERROR) {
@@ -132,16 +141,30 @@ void preference_send_cb_msg(int type, const char *key)
 			return;
 		}
 
+		key_copy = strdup(key);
+		if (key_copy == NULL) {
+			mq_close(send_mq);
+			prefdbg("Failed to allocate key copy\n");
+			return;
+		}
+
+		data.key = key_copy;
+		data.cb_func = node->cb_func;
+		data.cb_data = node->cb_data;
+
 		/* Send callback message */
 		ret = mq_send(send_mq, (char *)&data, sizeof(preference_callback_t), 50);
 		mq_close(send_mq);
 		if (ret == OK) {
 			ret = kill(node->pid, SIG_PREFERENCE);
 			if (ret != OK) {
+				/* key_copy is now owned by the queued message */
 				prefdbg("Failed to send signal, pid %d errno %d\n", node->pid, errno);
 				goto errout_with_unlink;
 			}
 		} else {
+			/* Message not queued - the sender still owns the key copy */
+			PREFERENCE_FREE(key_copy);
 			prefdbg("Failed to send mq %s, errno %d\n", q_name, errno);
 			goto errout_with_unlink;
 		}
@@ -162,7 +185,7 @@ int preference_register_callback(preference_callback_t *data)
 	key_cb_list_t *list;
 	key_cb_node_t *node;
 
-	if (data == NULL) {
+	if ((data == NULL) || (data->key == NULL) || (data->cb_func == NULL)) {
 		return PREFERENCE_INVALID_PARAMETER;
 	}
 

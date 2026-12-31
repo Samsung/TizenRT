@@ -78,10 +78,6 @@
 static inline int check_watchdog_state(int wd_fd, bool *is_watchdog_running)
 {
 	struct watchdog_status_s wd_status;
-	if (wd_fd < 0) {
-		mfdbg("Fail to open %s, errno %d\n", CONFIG_WATCHDOG_DEVPATH, get_errno());
-		return ERROR;
-	}
 
 	if (ioctl(wd_fd, WDIOC_GETSTATUS, (unsigned long)&wd_status) != OK) {
 		mfdbg("Fail to get watchdog state, errno %d\n", get_errno());
@@ -141,17 +137,16 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 	bool is_watchdog_running;
 	int wd_fd = open(CONFIG_WATCHDOG_DEVPATH, O_RDONLY);
 
-	if (check_watchdog_state(wd_fd, &is_watchdog_running) != OK) {
-		close(wd_fd);
-#ifdef CONFIG_MM_ASSERT_ON_FAIL
-		/* Anyway, it will reboot after printing the heap usage log.
-		 * Print as many logs as possible even if fail watchdog keepalive. */
-		is_watchdog_running = false;
-		mfdbg("WARNING: It might reboot by watchdog during the printing heap usage log.\n");
-#else
+	if (wd_fd < 0) {
+		mfdbg("Fail to open %s, errno %d\n", CONFIG_WATCHDOG_DEVPATH, get_errno());
 		mfdbg("It doesn't print the heap usage dump to prevent watchdog reboot.\n");
 		return;
-#endif
+	}
+
+	if (check_watchdog_state(wd_fd, &is_watchdog_running) != OK) {
+		close(wd_fd);
+		mfdbg("It doesn't print the heap usage dump to prevent watchdog reboot.\n");
+		return;
 	}
 #endif
 
@@ -230,11 +225,6 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 #ifdef CONFIG_WATCHDOG
 			/* Keep watchdog alive */
 			if (is_watchdog_running) {
-#ifdef CONFIG_MM_ASSERT_ON_FAIL
-				/* Anyway, it will reboot after printing the heap usage log.
-		 		 * Print as many logs as possible even if fail watchdog keepalive. */
-				(void)ioctl(wd_fd, WDIOC_KEEPALIVE, 0);
-#else
 				if (ioctl(wd_fd, WDIOC_KEEPALIVE, 0) != OK) {
 					mfdbg("Fail to watchdog keepalive, errno %d\n", get_errno());
 					mfdbg("It stops printing heap usage, to prevent watchdog reboot.\n");
@@ -242,7 +232,6 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 					close(wd_fd);
 					return;
 				}
-#endif
 			}
 #endif
 		}
@@ -314,9 +303,11 @@ void heapinfo_parse_heap(FAR struct mm_heap_s *heap, int mode, pid_t pid)
 		}
 	}
 #ifdef CONFIG_WATCHDOG
-	if (is_watchdog_running) {
-		close(wd_fd);
-	}
+	/* The fd is opened regardless of whether the watchdog is running, so it
+	 * must be closed regardless as well. Every failure path above has
+	 * already returned, so the fd is always valid here.
+	 */
+	close(wd_fd);
 #endif
 	return;
 }

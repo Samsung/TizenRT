@@ -88,7 +88,7 @@ struct lcd_s {
 #endif
 #if defined(CONFIG_LCD_FLUSH_THREAD)
 	uint8_t *lcd_kbuffer;
-	FAR const struct lcddev_area_s *lcd_area;
+	struct lcddev_area_s lcd_area;
 	sem_t flush_buffer_sem;
 	sem_t copy_buffer_sem;
 #endif
@@ -247,18 +247,18 @@ static int lcddev_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 	}
 	break;
 	case LCDDEVIO_PUTAREA: {
+		const struct lcddev_area_s *lcd_area = (const struct lcddev_area_s *)arg;
 #if defined(CONFIG_LCD_FLUSH_THREAD)
-		sem_wait(&priv->copy_buffer_sem);
-		priv->lcd_area = (FAR const struct lcddev_area_s *)arg;
-		if (priv->planeinfo[priv->lcd_area->planeno].putarea) {
-			memcpy(priv->lcd_kbuffer, priv->lcd_area->data, CONFIG_LCD_XRES * CONFIG_LCD_YRES * sizeof(uint16_t));
-			sem_post(&priv->flush_buffer_sem);
+		if (priv->planeinfo[lcd_area->planeno].putarea) {
+			lcd_semtake(&priv->copy_buffer_sem);
+			priv->lcd_area = *lcd_area;
+			memcpy(priv->lcd_kbuffer, priv->lcd_area.data, CONFIG_LCD_XRES * CONFIG_LCD_YRES * sizeof(uint16_t));
+			lcd_semgive(&priv->flush_buffer_sem);
 		} else {
 			ret = -ENOSYS;
 		}
 #else
 		// No flush thread condition. Will always wait for previous frame return before processing next frame
-		FAR const struct lcddev_area_s *lcd_area = (FAR const struct lcddev_area_s *)arg;
 		size_t cols = lcd_area->col_end - lcd_area->col_start + 1;
 		size_t pixel_size = priv->planeinfo[lcd_area->planeno].bpp > 1 ? priv->planeinfo[lcd_area->planeno].bpp >> 3 : 1;
 		size_t row_size = lcd_area->stride > 0 ? lcd_area->stride : cols * pixel_size;
@@ -387,7 +387,6 @@ static int lcddev_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
 #if defined(CONFIG_LCD_FLUSH_THREAD)
 static void lcd_flushing_thread(int argc, char **argv)
 {
-	int ret;
 	DEBUGASSERT(argc == 2);
 	FAR struct lcddev_area_s *lcd_area;
 	struct lcd_s *lcd_info = (struct lcd_s *)strtoul(argv[1], NULL, 16);

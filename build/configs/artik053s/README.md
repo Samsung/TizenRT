@@ -298,8 +298,9 @@ sudo make install
 ```
 
 ### How to program using OpenOCD
+The private key for signing is not included in TizenRT. To make *tinyara_head.bin-signed* during the build, set *ARTIK05X_SIGNING_KEY* to the absolute path of your key, or copy the key to *build/configs/artik05x/tools/codesigner/rsa_private.key* when you use *dbuild.sh* (do not commit it). You can also sign it manually as below, where `<host>` is *linux64*, *linux32*, *macos*, *win32* or *win64*.
 ```bash
-../build/configs/artik05x/tools/codesigner/artik05x_AppCodesigner ../build/configs/artik05x/tools/codesigner/rsa_private.key ../build/output/bin/tinyara_head.bin
+../build/configs/artik05x/tools/codesigner/<host>/artik05x_AppCodesigner /path/to/private.key ../build/output/bin/tinyara_head.bin
 
 openocd -f artik05x.cfg -s ../build/configs/artik05x/scripts -c ' \
     flash_write bl1    ../build/configs/artik053s/bin/bl1.bin;  \

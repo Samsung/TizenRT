@@ -33,6 +33,10 @@ ARTIK05X_DIR_PATH=${CONFIGS_DIR_PATH}/artik05x
 CODESIGNER_TOOL=artik05x_AppCodesigner
 CODESIGNER_DIR_PATH=${ARTIK05X_DIR_PATH}/tools/codesigner
 
+# Signing key is not provided in public.
+# Set ARTIK05X_SIGNING_KEY or put your key here, but do not commit it.
+SIGNING_KEY=${ARTIK05X_SIGNING_KEY:-${CODESIGNER_DIR_PATH}/rsa_private.key}
+
 while test $# -gt 0; do
 	case $1 in
 		--bin)
@@ -79,12 +83,25 @@ add_checksum() {
 }
 
 signing() {
+	# remove old signed binary so that it is not used with the new one
+	rm -f "${OUTPUT_BINARY_PATH}/${SAMSUNG_NS2_BIN}-signed"
+
+	if [ ! -f "${SIGNING_KEY}" ]; then
+		if [ -n "${ARTIK05X_SIGNING_KEY}" ]; then
+			echo "Error!! ${SIGNING_KEY} is not found. ARTIK05X_SIGNING_KEY should be an absolute path."
+			exit 1
+		fi
+		echo "Warning: signing key not found, skipping signing..."
+		echo "Set ARTIK05X_SIGNING_KEY to sign ${SAMSUNG_NS2_BIN} for ARTIK053S, ARTIK055S."
+		return 0
+	fi
+
 	if [ ! -f ${CODESIGNER_PATH}/${CODESIGNER_TOOL} ]; then
 		echo "${CODESIGNER_TOOL} should be in ${CODESIGNER_PATH} to use secure boards like ARTIK053S, ARTIK055S."
 		exit 1
 	fi
 
-	${CODESIGNER_PATH}/${CODESIGNER_TOOL} ${CODESIGNER_DIR_PATH}/rsa_private.key ${OUTPUT_BINARY_PATH}/${SAMSUNG_NS2_BIN}
+	"${CODESIGNER_PATH}/${CODESIGNER_TOOL}" "${SIGNING_KEY}" "${OUTPUT_BINARY_PATH}/${SAMSUNG_NS2_BIN}"
 }
 
 add_checksum

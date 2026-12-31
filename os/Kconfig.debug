@@ -14,6 +14,17 @@ config DEBUG
 		Note that enabling this option by itself does not produce debug output.
 		Debug output must also be selected on a subsystem-by-subsystem basis.
 
+config ASSERT_INFO_STR_SIZE
+	int "Size of the ASSERT_INFO message buffer"
+	default 128
+	range 96 1024
+	---help---
+		Size in bytes of assert_info_str, the buffer that carries the
+		ASSERT_INFO message to up_assert(). A longer message is truncated.
+		The minimum keeps the longest known message (about 93 bytes) intact.
+		Used whether or not DEBUG is enabled. Independent of
+		STDIO_BUFFER_SIZE.
+
 if DEBUG
 
 config DEBUG_ERROR

@@ -32,22 +32,28 @@
         printf("\033[m\n");                            \
     } while (0)
 
-#ifdef CONFIG_DEBUG_WIFICSI_ERROR
+#ifdef CONFIG_CSIFW_LOGE
 #define CSIFW_LOGE(...) PRINT_CSI_LOG("\033[31mE", LOG_TAG, __VA_ARGS__)
 #else
 #define CSIFW_LOGE(...)
 #endif
 
-#ifdef CONFIG_DEBUG_WIFICSI_WARN
-#define CSIFW_LOGD(...) PRINT_CSI_LOG("\033[33mW", LOG_TAG, __VA_ARGS__)
+#ifdef CONFIG_CSIFW_LOGD
+#define CSIFW_LOGD(...) PRINT_CSI_LOG("\033[mD", LOG_TAG, __VA_ARGS__)
 #else
 #define CSIFW_LOGD(...)
 #endif
 
-#ifdef CONFIG_DEBUG_WIFICSI_INFO
+#ifdef CONFIG_CSIFW_LOGI
 #define CSIFW_LOGI(...) PRINT_CSI_LOG("\033[32mI", LOG_TAG, __VA_ARGS__)
-#define CSIFW_LOGV(...) PRINT_CSI_LOG("\033[32mI", LOG_TAG, __VA_ARGS__)
 #else
 #define CSIFW_LOGI(...)
-#define CSIFW_LOGV(...)
+#endif
+
+#ifdef CONFIG_CSIFW_LOGV
+#define CSIFW_LOGV PRINT_CSI_LOG("\033[36mT", LOG_TAG, "entry")
+#define CSIFW_LOGX PRINT_CSI_LOG("\033[36mT", LOG_TAG, "exit")
+#else
+#define CSIFW_LOGV
+#define CSIFW_LOGX
 #endif

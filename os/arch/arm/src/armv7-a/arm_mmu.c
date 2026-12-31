@@ -388,7 +388,15 @@ void mmu_update_app_l1_pgtbl_ospgtbl(uint32_t *app_l1_pgtbl)
  * Name: mmu_clear_app_pgtbl
  *
  * Description:
- * Clear the app page tables. If required reset the entries in L1 page table.
+ *   Clear the page tables for the given binary.
+ *
+ *   The common binary's L2 tables can map the memory that holds those same
+ *   tables. Clearing them while active can zero an entry needed by a later
+ *   memset() store. That store can raise a Data Abort during recovery if a
+ *   TLB miss forces the MMU to read the zeroed entry.
+ *
+ *   Restore the kernel L1 section mappings for the common binary, select
+ *   the kernel L1 table, and invalidate the TLB before clearing the tables.
  *
  * Input Parameters:
  * app_id : Application id for clearing page tables.
@@ -400,28 +408,34 @@ void mmu_clear_app_pgtbl(uint32_t app_id)
 {
 	uint32_t *addr;
 
-	// Clear L2 page tables
-	addr = (uint32_t *)(PGTABLE_BASE_VADDR + ((CONFIG_NUM_APPS + 1) * L1_PGTBL_SIZE) + (app_id * CONFIG_NUM_L2_PER_APP * L2_PGTBL_SIZE));
-	memset(addr, 0, CONFIG_NUM_L2_PER_APP * L2_PGTBL_SIZE);
-
 	if (app_id == 0) {
-		// Reset the L2 page entries in L1 page table
+		// 1. Restore the kernel L1 section mappings and clean the updated entries.
 		addr = (uint32_t *) PGTABLE_BASE_VADDR;
 		for (int i = 0; i < L1_PGTBL_NENTRIES; i++) {
 			if ((addr[i] & PMD_TYPE_MASK) == PMD_TYPE_PTE) {
 				addr[i] = addr[i - 1] & PMD_SECT_PADDR_MASK;
 				addr[i] += SECTION_SIZE;
 				addr[i] |= MMU_MEMFLAGS;
+				cp15_clean_dcache_bymva((uint32_t)&addr[i]);
 			}
 		}
-	} else {
-		// Clear L1 page table
+	} 
+
+	// 2. Select the kernel L1 table in TTBR0.
+	cp15_wrttb((uint32_t)(mmu_get_os_l1_pgtbl()) | TTBR0_RGN_WBWA | TTBR0_IRGN0);
+
+	// 3. Invalidate cached address translations in the TLB.
+	cp15_invalidate_tlbs();
+
+	// 4. Clear this binary's L2 page tables.
+	addr = (uint32_t *)(PGTABLE_BASE_VADDR + ((CONFIG_NUM_APPS + 1) * L1_PGTBL_SIZE) + (app_id * CONFIG_NUM_L2_PER_APP * L2_PGTBL_SIZE));
+	memset(addr, 0, CONFIG_NUM_L2_PER_APP * L2_PGTBL_SIZE);
+
+	if (app_id != 0) {
+		// 5. Clear the app's private L1 page table.
 		addr = (uint32_t *)(PGTABLE_BASE_VADDR + (app_id * L1_PGTBL_SIZE));
 		memset(addr, 0, L1_PGTBL_SIZE);
 	}
-
-	cp15_wrttb((uint32_t)(mmu_get_os_l1_pgtbl()) | TTBR0_RGN_WBWA | TTBR0_IRGN0);
-	cp15_invalidate_tlbs();
 }
 
 /****************************************************************************
