@@ -67,6 +67,10 @@
 
 static reboot_reason_code_t reboot_reason;
 
+/* [Y3] set once the boot-time reason has been consumed; keeps
+ * up_reboot_reason_is_written() semantics with the deferred write. */
+static bool boot_consumed;
+
 static reboot_reason_code_t up_reboot_reason_get_hw_value(void)
 {
 	u32 boot_reason = 0;
@@ -160,7 +164,14 @@ static reboot_reason_code_t up_reboot_reason_get_hw_value(void)
 void up_reboot_reason_init(void)
 {
 	reboot_reason = up_reboot_reason_get_hw_value();
-	BKUP_Write(BKUP_REG1, REBOOT_REASON_INITIALIZED);
+	/* [Y3] The write of REBOOT_REASON_INITIALIZED is deferred out of early
+	 * boot. The X-ladder proved the NP firmware reads BKUP_REG1 during its
+	 * bring-up, and seeing REBOOT_REASON_INITIALIZED(50) mid-bring-up
+	 * deterministically triggers NP->AP IPC mis-sequencing that overwrites
+	 * the IRQ dispatch table (see NOTES-p8-bootpanic.md, X1-X4).
+	 * REG1 keeps the raw reason until the first runtime write/clear; the
+	 * consumed flag preserves is_written() semantics in the meantime. */
+	boot_consumed = true;
 }
 
 reboot_reason_code_t up_reboot_reason_read(void)
@@ -175,6 +186,7 @@ void up_reboot_reason_write(reboot_reason_code_t reason)
 	rrvdbg("Write Reboot Reason : %d\n", reason);
 	/* Set the specific bit in BKUP_REG1 */
 	BKUP_Write(BKUP_REG1, (u32)reason);
+	boot_consumed = false;
 }
 
 void up_reboot_reason_clear(void)
@@ -189,10 +201,12 @@ void up_reboot_reason_clear(void)
 
 bool up_reboot_reason_is_written(void)
 {
-	if (BKUP_Read(BKUP_REG1) != REBOOT_REASON_INITIALIZED) {
-		return true;
+	if (BKUP_Read(BKUP_REG1) == REBOOT_REASON_INITIALIZED) {
+		return false;
 	}
 
-	return false;
+	/* [Y3] REG1 still holds the raw reason this boot consumed; report it
+	 * as consumed until the first runtime write. */
+	return !boot_consumed;
 }
 #endif
