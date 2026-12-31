@@ -115,6 +115,8 @@
  *   ETIMEDOUT The semaphore could not be locked before the specified timeout
  *             (delay) expired.
  *   ENOMEM    Out of memory
+ *   EINVAL    The watchdog could not be started (wd_start() failed), for
+ *             example because the delay is larger than INT_MAX ticks.
  *
  ****************************************************************************/
 
@@ -181,7 +183,10 @@ int sem_tickwait(FAR sem_t *sem, clock_t start, uint32_t delay)
 
 	/* Start the watchdog with interrupts still disabled */
 
-	(void)wd_start(rtcb->waitdog, delay, (wdentry_t)sem_timeout, 1, getpid());
+	if (wd_start(rtcb->waitdog, (int)delay, (wdentry_t)sem_timeout, 1, getpid()) != OK) {
+		errcode = get_errno();
+		goto errout_with_irqdisabled;
+	}
 
 	/* Now perform the blocking wait */
 
