@@ -115,6 +115,15 @@ $(foreach SDIR, $(BUILDIRS), $(eval $(call SDIR_template,$(SDIR),distclean)))
 
 $(BIN): $(OBJS) $(foreach SDIR, $(CONFIGURED_EXT), $(SDIR)_all)
 	$(call ARCHIVE, $@, $(OBJS))
+	# Subdir 'all' rules append into this shared archive in an order that is
+	# not guaranteed; a subdir that recreates the archive can drop members
+	# appended by an earlier subdir (observed with cmsis_nn's extracted
+	# arm_* members vs cmsis_dsp).  Re-merge those members here, after every
+	# subdir has run, guarded at execution time so they are appended only
+	# when absent (no duplicate growth on incremental builds).
+	$(Q) if [ -d cmsis_nn/cmsisnn_extract ] && ! $(CROSSDEV)ar t $@ 2>/dev/null | grep -q arm_softmax_s8_s16.o; then \
+		(cd cmsis_nn/cmsisnn_extract && flock /tmp/ar.lock $(CROSSDEV)ar rcs ../libexternal$(LIBEXT) ./*.o) || exit 1; \
+	fi
 
 .depdirs: $(foreach SDIR, $(CONFIGURED_EXT), $(SDIR)_depend)
 

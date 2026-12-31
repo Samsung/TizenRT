@@ -61,6 +61,15 @@
 #include "sched/sched.h"
 #include "signal/signal.h"
 
+#ifdef CONFIG_SUPPORT_COMMON_BINARY
+#include <tinyara/userspace.h>
+
+/* Task-startup wrapper table published by the common binary (set by the
+ * binary loader when the common library is loaded; see binary_load()). */
+
+extern FAR const struct userspace_s *g_lib_userspace;
+#endif
+
 /****************************************************************************
  * Private Functions
  ****************************************************************************/
@@ -180,7 +189,7 @@ uint32_t *arm_syscall(uint32_t *regs)
 	struct tcb_s **running_task = &g_running_tasks[cpu];
 	struct tcb_s *tcb = this_task();
 	uint32_t cmd;
-#ifdef CONFIG_BUILD_KERNEL
+#if defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_BUILD_PROTECTED)
 	uint32_t cpsr;
 #endif
 
@@ -232,6 +241,7 @@ uint32_t *arm_syscall(uint32_t *regs)
 	{
 		struct tcb_s *rtcb = this_task();
 		int index = (int)rtcb->xcp.nsyscalls - 1;
+		uint32_t *regs_in = regs;
 
 		/* Make sure that there is a saved SYSCALL return address. */
 
@@ -242,7 +252,7 @@ uint32_t *arm_syscall(uint32_t *regs)
 		 */
 
 		regs[REG_PC]        = rtcb->xcp.syscall[index].sysreturn;
-#ifdef CONFIG_BUILD_KERNEL
+#if defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_BUILD_PROTECTED)
 		regs[REG_CPSR]      = rtcb->xcp.syscall[index].cpsr;
 #endif
 		/* The return value must be in R0-R1.  dispatch_syscall()
@@ -273,6 +283,31 @@ uint32_t *arm_syscall(uint32_t *regs)
 
 		rtcb->flags          &= ~TCB_FLAG_SYSCALL;
 		nxsig_unmask_pendingsignal();
+
+#if defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_BUILD_PROTECTED)
+#ifndef CONFIG_DISABLE_SIGNALS
+		/* Consume an armed-but-undelivered signal request at the return-to-
+		 * user boundary.  A signal posted from another CPU arms
+		 * rtcb->sigdeliver, but the deferred cross-CPU context patch cannot
+		 * always land on a frame this task will restore while it executes
+		 * in user mode (tcb->xcp.regs may be stale there, e.g. after the
+		 * task migrated CPUs).  That leaves the signal stranded on
+		 * sigpendactionq with sigdeliver armed forever, which blocks all
+		 * later deliveries to this task.  Re-direct this task's own live
+		 * exception frame (xcp.regs was set on SVC entry) to arm_sigdeliver
+		 * so the pending signal is delivered before user code resumes.
+		 */
+
+		if (rtcb->sigdeliver != NULL &&
+			(rtcb->flags & TCB_FLAG_SIGNAL_ACTION) == 0 &&
+			!sq_empty(&rtcb->sigpendactionq) &&
+			regs_in[REG_PC] != (uint32_t)arm_sigdeliver) {
+			rtcb->xcp.regs       = regs_in;
+			rtcb->xcp.saved_regs = regs_in;
+			up_schedule_sigaction(rtcb);
+		}
+#endif
+#endif
 		regs                  = tcb->xcp.regs;
 	}
 	break;
@@ -320,21 +355,44 @@ uint32_t *arm_syscall(uint32_t *regs)
 	 *   R3 = argv
 	 */
 
-#ifdef CONFIG_BUILD_KERNEL
+#if defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_BUILD_PROTECTED)
 	case SYS_task_start:
 	{
-		/* Set up to return to the user-space _start function in
-		 * unprivileged mode.  We need:
-		 *
-		 *   R0   = argc
-		 *   R1   = argv
-		 *   PC   = taskentry
-		 *   CSPR = user mode
-		 */
+		uint32_t cpsr;
 
-		regs[REG_PC]   = regs[REG_R1];
-		regs[REG_R0]   = regs[REG_R2];
-		regs[REG_R1]   = regs[REG_R3];
+		/* Set up to return to the user-space task start-up function in
+		 * unprivileged mode.
+		 *
+		 * With the binary-separation loadable build there is no
+		 * userspace blob at CONFIG_NUTTX_USERSPACE; the task-startup
+		 * wrapper (nxtask_startup) lives in the common binary and is
+		 * published through the userspace_s header at the start of the
+		 * common .text (BIN_TEXT + 4).  Enter that wrapper so the whole
+		 * call/return chain of main() stays inside user-mapped code:
+		 * the wrapper calls entry(argc, argv) and then the user-mode
+		 * _exit() proxy.  Jumping straight into the task entry made the
+		 * return from main() land on the kernel _exit(), which is not
+		 * mapped in the user page table. */
+
+		if (g_lib_userspace != NULL) {
+			regs[REG_PC]   = (uint32_t)g_lib_userspace->task_startup;
+			regs[REG_R0]   = regs[REG_R1]; /* task entry */
+			regs[REG_R1]   = regs[REG_R2]; /* argc */
+			regs[REG_R2]   = regs[REG_R3]; /* argv */
+		} else {
+			/* No common binary loaded: enter the entry point directly
+			 * (legacy behavior):
+			 *
+			 *   R0   = argc
+			 *   R1   = argv
+			 *   PC   = taskentry
+			 *   CSPR = user mode
+			 */
+
+			regs[REG_PC]   = regs[REG_R1];
+			regs[REG_R0]   = regs[REG_R2];
+			regs[REG_R1]   = regs[REG_R3];
+		}
 
 		cpsr           = regs[REG_CPSR] & ~PSR_MODE_MASK;
 		regs[REG_CPSR] = cpsr | PSR_MODE_USR;
@@ -357,6 +415,8 @@ uint32_t *arm_syscall(uint32_t *regs)
 #if !defined(CONFIG_BUILD_FLAT) && !defined(CONFIG_DISABLE_PTHREAD)
 	case SYS_pthread_start:
 	{
+		uint32_t cpsr;
+
 		/* Set up to enter the user-space pthread start-up function in
 		 * unprivileged mode. We need:
 		 *
@@ -376,7 +436,8 @@ uint32_t *arm_syscall(uint32_t *regs)
 	break;
 #endif
 
-#if defined(CONFIG_BUILD_KERNEL) && defined(CONFIG_ENABLE_ALL_SIGNALS)
+#if (defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_BUILD_PROTECTED)) && \
+     defined(CONFIG_ENABLE_ALL_SIGNALS)
 	/* R0=SYS_signal_handler:  This a user signal handler callback
 	 *
 	 * void signal_handler(_sa_sigaction_t sighand, int signo,
@@ -404,7 +465,27 @@ uint32_t *arm_syscall(uint32_t *regs)
 		 * unprivileged mode.
 		 */
 
+#ifdef CONFIG_SUPPORT_COMMON_BINARY
+		/* Loadable-binary build: the signal trampoline is published by
+		 * the common binary in its userspace table, the same object
+		 * that provides the task_startup wrapper for SYS_task_start
+		 * (see binfmt_loadbinary.c / os/userspace/up_userspace.c).
+		 */
+
+		if (g_lib_userspace == NULL) {
+			/* No common binary mapped: no trampoline can exist. */
+
+			rtcb->xcp.sigreturn = 0;
+			break;
+		}
+
+		regs[REG_PC]   = (uint32_t)g_lib_userspace->signal_handler;
+#elif defined(CONFIG_BUILD_KERNEL)
 		regs[REG_PC]   = (uint32_t)ARCH_DATA_RESERVE->ar_sigtramp;
+#else
+		rtcb->xcp.sigreturn = 0;
+		break;
+#endif
 		cpsr           = regs[REG_CPSR] & ~PSR_MODE_MASK;
 		regs[REG_CPSR] = cpsr | PSR_MODE_USR;
 
@@ -490,7 +571,7 @@ uint32_t *arm_syscall(uint32_t *regs)
 #endif
 	}
 	break;
-#endif /* CONFIG_BUILD_KERNEL && CONFIG_ENABLE_ALL_SIGNALS */
+#endif /* (BUILD_KERNEL || BUILD_PROTECTED) && ENABLE_ALL_SIGNALS */
 
 	/* This is not an architecture-specific system call.  If NuttX is built
 	 * as a standalone kernel with a system call interface, then all of the
@@ -516,12 +597,12 @@ uint32_t *arm_syscall(uint32_t *regs)
 		/* Setup to return to dispatch_syscall in privileged mode. */
 
 		rtcb->xcp.syscall[index].sysreturn = regs[REG_PC];
-#ifdef CONFIG_BUILD_KERNEL
+#if defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_BUILD_PROTECTED)
 		rtcb->xcp.syscall[index].cpsr      = regs[REG_CPSR];
 #endif
 
 		regs[REG_PC]   = (uint32_t)dispatch_syscall;
-#ifdef CONFIG_BUILD_KERNEL
+#if defined(CONFIG_BUILD_KERNEL) || defined(CONFIG_BUILD_PROTECTED)
 		cpsr           = regs[REG_CPSR] & ~PSR_MODE_MASK;
 		regs[REG_CPSR] = cpsr | PSR_MODE_SYS;
 #endif

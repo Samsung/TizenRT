@@ -54,6 +54,11 @@ libcxx/libcxx: libcxx-$(LIBCXX_VERSION).src.tar.xz
 	$(Q) patch -p0 < libcxx/0001-libcxx-fix-ld-errors.patch -d libcxx
 	$(Q) patch -p0 < libcxx/0001-Fix-build-error-about-__GLIBC__.patch -d libcxx
 	$(Q) patch -p0 < libcxx/0001-libc-Fix-failures-with-GCC-14-92663.patch -d libcxx
+	# tar restores the archived mtimes, which makes the unpacked directory
+	# look older than the tarball and re-runs this rule (and its patches)
+	# on every context pass; stamping the target keeps it built once.
+
+	$(Q) touch $@
 
 endif
 

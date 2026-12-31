@@ -84,6 +84,7 @@
 */
 
 #include <tinyara/config.h>
+#include <debug.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <fcntl.h>

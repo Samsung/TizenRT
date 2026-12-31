@@ -100,7 +100,21 @@ static int sig_handler(FAR void *cookie)
 	}
 
 	if (tcb->sigdeliver) {
-		up_schedule_sigaction(tcb);
+		/* Patch the target's context only when the frame is one this CPU
+		 * can validly redirect: either the task is blocked/ready (dormant
+		 * context) or it is actually running HERE (the SMP-call IRQ has
+		 * just saved its live frame in xcp.regs).  If the task migrated
+		 * to another CPU after the poster read its state, xcp.regs is
+		 * stale there -- patching it would strand the armed sigdeliver;
+		 * leave it armed and let the syscall-return consume path deliver
+		 * it instead.
+		 */
+
+		if (tcb->task_state != TSTATE_TASK_RUNNING ||
+		    tcb->cpu == this_cpu()) {
+			up_schedule_sigaction(tcb);
+		} else {
+		}
 	}
 
 	leave_critical_section(flags);
@@ -170,6 +184,7 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 				int cpu = stcb->cpu;
 				int me  = this_cpu();
 
+
 				stcb->sigdeliver = nxsig_deliver;
 				if (cpu != me && stcb->task_state == TSTATE_TASK_RUNNING) {
 					struct sig_arg_s arg;
@@ -196,6 +211,7 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 						up_schedule_sigaction(stcb);
 					}
 				}
+			} else {
 			}
 		}
 	}
@@ -329,6 +345,15 @@ static FAR sigpendq_t *nxsig_add_pendingsignal(FAR struct tcb_s *stcb,
 		/* Allocate a new pending signal entry */
 
 		sigpend = nxsig_alloc_pendingsignal();
+		if (sigpend == NULL) {
+			/* Last resort: borrow from the pool reserved for interrupt
+			 * handlers rather than silently dropping the signal.
+			 */
+
+			sigpend = (FAR sigpendq_t *)
+			          sq_remfirst(&g_sigpendingirqsignal);
+		}
+
 		if (sigpend != NULL) {
 			/* Put the signal information into the allocated structure */
 
@@ -501,12 +526,19 @@ int nxsig_tcbdispatch(FAR struct tcb_s *stcb, siginfo_t *info,
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
 	ret = nxsig_alloc_dyn_pending(&flags);
 	if (ret < 0) {
-		leave_critical_section(flags);
-		return ret;
+		/* Cannot extend the pending-signal pools right now (e.g. while
+		 * returning from a syscall in SVC context, where kmm_malloc is
+		 * not allowed).  The reservation is only needed if this signal
+		 * ends up being re-pended; delivering it through the unmasked
+		 * action path needs no pending entry at all.  Proceed and let
+		 * nxsig_add_pendingsignal() handle a real allocation failure.
+		 */
+
 	}
 #endif
 
 	masked = nxsig_ismember(&stcb->sigprocmask, info->si_signo);
+
 
 #ifdef CONFIG_LIB_SYSCALL
 	/* Check if the signal is masked OR if the signal is received while we are

@@ -74,6 +74,18 @@ endif
 
 DEPPATH	= --dep-path .
 
+# CMSIS-NN ships as a prebuilt archive per board (no sources in this tree).
+# The board directory is selected from CONFIG_ARCH_BOARD (quoted in .config).
+DELIM		?= $(strip /)
+CMSIS_NN_BOARD_DIR	= $(patsubst "%",%,$(CONFIG_ARCH_BOARD))
+ifeq ($(CMSIS_NN_BOARD_DIR),)
+CMSIS_NN_BOARD_DIR	= rtl8730e
+endif
+CMSIS_NN_DIR_NAME_UNQUOTATED	?= $(CMSIS_NN_BOARD_DIR)
+CMSIS_NN_LIB		?= lib_cmsis_nn
+CMSIS_NN_PREBUILT	= .$(DELIM)$(CMSIS_NN_DIR_NAME_UNQUOTATED)$(DELIM)$(CMSIS_NN_LIB)$(LIBEXT)
+CMSIS_NN_EXTRACT_DIR	= cmsisnn_extract
+
 # Common build
 
 VPATH		=
@@ -87,15 +99,37 @@ $(AOBJS): %$(OBJEXT): %.S
 $(COBJS): %$(OBJEXT): %.c
 	$(call COMPILE, $<, $@)
 
-.built: $(OBJS)
-	$(eval CMSIS_OBJS = $(wildcard *.o))
-	$(call ARCHIVE, $(BIN), $(OBJS))
-	$(call ARCHIVE, $(BIN), $(CMSIS_OBJS))
+# Extract the prebuilt archive's members and archive them into libexternal.a
+# (onert-micro's cmsisnn PAL resolves arm_softmax_s8 / arm_max_pool_s8 / etc.
+# from these members at pass1 link time).
+#
+# FORCE: the recipe must run on EVERY invocation.  On a clean build
+# ../libexternal.a is deleted and re-created by the other external/* makes;
+# a plain up-to-date .built would skip re-archiving the members into the
+# fresh archive and the link would fail with undefined arm_* symbols.
+#
+# NOTE: the member list MUST be globbed by the shell AFTER the extraction
+# runs.  Make expands every recipe line (including a $(eval)$(wildcard) or a
+# make-side $(call ARCHIVE,...) argument) before the first recipe line
+# executes, so a make-side wildcard sees an empty extract dir on a clean
+# build and silently archives nothing -- the link then fails with undefined
+# arm_* symbols even though incremental builds pass (stale .o files from the
+# previous run satisfy the wildcard at expansion time).  Chaining extract &&
+# ar inside one shell command keeps ordering correct.
+
+.PHONY: FORCE
+FORCE:
+
+.built: $(CMSIS_NN_PREBUILT) FORCE
+	$(Q) rm -rf $(CMSIS_NN_EXTRACT_DIR)
+	$(Q) mkdir -p $(CMSIS_NN_EXTRACT_DIR)
+	$(Q) (cd $(CMSIS_NN_EXTRACT_DIR) && \
+		$(CROSSDEV)ar x ../$(CMSIS_NN_DIR_NAME_UNQUOTATED)/$(CMSIS_NN_LIB)$(LIBEXT) && \
+		flock /tmp/ar.lock $(CROSSDEV)ar rcs ../../libexternal$(LIBEXT) ./*.o)
 	$(Q) touch .built
 
 .depend: Makefile $(SRCS)
 	$(Q) $(MKDEP) $(DEPPATH) "$(CC)" -- $(CFLAGS) -- $(SRCS) >Make.dep
-	$(Q) $(CROSSDEV)ar -x .$(DELIM)$(CMSIS_NN_DIR_NAME_UNQUOTATED)$(DELIM)$(CMSIS_NN_LIB)$(LIBEXT)
 	$(Q) touch $@
 
 depend: .depend

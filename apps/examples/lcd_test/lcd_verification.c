@@ -18,7 +18,6 @@
 
 #include <tinyara/config.h>
 #include <tinyara/lcd/lcd_dev.h>
-#include <tinyara/rtc.h>
 #include <sys/types.h>
 #include <fcntl.h>
 #include <stdio.h>

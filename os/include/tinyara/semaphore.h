@@ -59,21 +59,22 @@
 
 #ifdef CONFIG_PRIORITY_INHERITANCE
 #  if CONFIG_SEM_PREALLOCHOLDERS > 0
-/* semcount, flags, waitlist, hhead */
+/* registry links, semcount, flags, waitlist, hhead */
 
 #    define NXSEM_INITIALIZER(c, f) \
-       {{(c)}, (f), SEM_WAITLIST_INITIALIZER, NULL}
+       { SEM_REGISTRY_LINKS {(c)}, (f), SEM_WAITLIST_INITIALIZER, NULL }
 #  else
-/* semcount, flags, waitlist, holder[2] */
+/* registry links, semcount, flags, waitlist, holder */
 
 #    define NXSEM_INITIALIZER(c, f) \
-       {{(c)}, (f), SEM_WAITLIST_INITIALIZER, SEMHOLDER_INITIALIZER}
+       { SEM_REGISTRY_LINKS {(c)}, (f), SEM_WAITLIST_INITIALIZER, \
+         SEMHOLDER_INITIALIZER }
 #  endif
 #else /* CONFIG_PRIORITY_INHERITANCE */
-/* semcount, flags, waitlist */
+/* registry links, semcount, flags, waitlist */
 
 #  define NXSEM_INITIALIZER(c, f) \
-     {{(c)}, (f), SEM_WAITLIST_INITIALIZER}
+     { SEM_REGISTRY_LINKS {(c)}, (f), SEM_WAITLIST_INITIALIZER}
 #endif /* CONFIG_PRIORITY_INHERITANCE */
 
 /* Macros to retrieve sem count and to check if nxsem is mutex */

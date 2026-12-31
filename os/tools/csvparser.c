@@ -75,10 +75,10 @@
  * Public Data
  ****************************************************************************/
 
-static bool g_debug;
-static char g_line[LINESIZE + 1];
-static char g_parm[MAX_FIELDS][MAX_PARMSIZE];
-static int g_lineno;
+bool g_debug;
+char g_line[LINESIZE + 1];
+char g_parm[MAX_FIELDS][MAX_PARMSIZE];
+int g_lineno;
 
 /****************************************************************************
  * Private Functions

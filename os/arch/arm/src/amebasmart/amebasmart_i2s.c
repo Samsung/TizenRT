@@ -141,7 +141,7 @@ struct amebasmart_buffer_s {
 /* This structure describes the state of one receiver or transmitter transport */
 
 struct amebasmart_transport_s {
-	WDOG_ID dog;		/* Watchdog that handles DMA timeouts */
+	struct wdog_s dog;		/* Watchdog that handles DMA timeouts */
 	sq_queue_t pend;	/* A queue of pending transfers */
 	sq_queue_t act;		/* A queue of active transfers */
 	sq_queue_t done;	/* A queue of completed transfers */
@@ -268,7 +268,7 @@ static void i2s_exclsem_take(struct amebasmart_i2s_s *priv);
 /* Buffer container helpers */
 #if defined(I2S_HAVE_RX) && (0 < I2S_HAVE_RX)
 static void i2s_rxdma_callback(struct amebasmart_i2s_s *priv, int result);
-static void i2s_rxdma_timeout(int argc, uint32_t arg);
+static void i2s_rxdma_timeout(wdparm_t arg);
 static int i2s_rxdma_prep(struct amebasmart_i2s_s *priv, struct amebasmart_buffer_s *bfcontainer);
 static int i2s_rx_start(struct amebasmart_i2s_s *priv);
 static void i2s_rx_worker(void *arg);
@@ -285,7 +285,7 @@ static void i2s_buf_rx_initialize(struct amebasmart_i2s_s *priv);
 
 #if defined(I2S_HAVE_TX) && (0 < I2S_HAVE_TX)
 static void i2s_txdma_callback(struct amebasmart_i2s_s *priv, int result);
-static void i2s_txdma_timeout(int argc, uint32_t arg);
+static void i2s_txdma_timeout(wdparm_t arg);
 static int i2s_tx_start(struct amebasmart_i2s_s *priv);
 static void i2s_tx_worker(void *arg);
 static void i2s_tx_schedule(struct amebasmart_i2s_s *priv, int result);
@@ -374,14 +374,14 @@ static void i2s_txdma_callback(struct amebasmart_i2s_s *priv, int result)
 
 	/* Cancel the watchdog timeout */
 
-	(void)wd_cancel(priv->tx.dog);
+	(void)wd_cancel(&priv->tx.dog);
 
 	/* Then schedule completion of the transfer to occur on the worker thread */
 
 	i2s_tx_schedule(priv, result);
 }
 
-static void i2s_txdma_timeout(int argc, uint32_t arg)
+static void i2s_txdma_timeout(wdparm_t arg)
 {
 	struct amebasmart_i2s_s *priv = (struct amebasmart_i2s_s *)arg;
 	DEBUGASSERT(priv != NULL);
@@ -468,7 +468,7 @@ static int i2s_tx_start(struct amebasmart_i2s_s *priv)
 
 	/* Start a watchdog to catch DMA timeouts */
 	if (bfcontainer->timeout > 0) {
-		ret = wd_start(priv->tx.dog, bfcontainer->timeout, (wdentry_t)i2s_txdma_timeout, 1, (uint32_t)priv);
+		ret = wd_start(&priv->tx.dog, bfcontainer->timeout, i2s_txdma_timeout, (wdparm_t)priv);
 
 		/* Check if we have successfully started the watchdog timer.  Note
 		 * that we do nothing in the case of failure to start the timer.  We
@@ -823,13 +823,13 @@ static void i2s_rxdma_callback(struct amebasmart_i2s_s *priv, int result)
 	DEBUGASSERT(priv != NULL);
 
 	/* Cancel the watchdog timeout */
-	(void)wd_cancel(priv->rx.dog);
+	(void)wd_cancel(&priv->rx.dog);
 
 	/* Then schedule completion of the transfer to occur on the worker thread */
 	i2s_rx_schedule(priv, result);
 }
 
-static void i2s_rxdma_timeout(int argc, uint32_t arg)
+static void i2s_rxdma_timeout(wdparm_t arg)
 {
 	struct amebasmart_i2s_s *priv = (struct amebasmart_i2s_s *)arg;
 	DEBUGASSERT(priv != NULL);
@@ -887,7 +887,7 @@ static int i2s_rx_start(struct amebasmart_i2s_s *priv)
 
 	/* Start a watchdog to catch DMA timeouts */
 	if (bfcontainer->timeout > 0) {
-		ret = wd_start(priv->rx.dog, bfcontainer->timeout, (wdentry_t)i2s_rxdma_timeout, 1, (uint32_t)priv);
+		ret = wd_start(&priv->rx.dog, bfcontainer->timeout, i2s_rxdma_timeout, (wdparm_t)priv);
 
 		/* Check if we have successfully started the watchdog timer.  Note
 		 * that we do nothing in the case of failure to start the timer.  We
@@ -1806,40 +1806,12 @@ static void i2s_getdefaultconfig(struct amebasmart_i2s_s *priv)
  ****************************************************************************/
 static int i2s_allocate_wd(struct amebasmart_i2s_s *priv)
 {
-#if defined(I2S_HAVE_RX) && (0 < I2S_HAVE_RX)
-	if (priv->rxenab) {
-		priv->rx.dog = wd_create();
-		if (!priv->rx.dog) {
-			i2serr("ERROR: Failed to create the RX DMA watchdog\n");
-			goto errout;
-		}
-	}
-#endif
-#if defined(I2S_HAVE_TX) && (0 < I2S_HAVE_TX)
-	if (priv->txenab) {
-		priv->tx.dog = wd_create();
-		if (!priv->tx.dog) {
-			i2serr("ERROR: Failed to create the TX DMA watchdog\n");
-			goto errout;
-		}
-	}
-#endif
-	return OK;
+	/* The DMA timeout watchdogs are embedded in the driver state now,
+	 * there is nothing to allocate any more (NuttX 12.13.0 wdog API).
+	 */
 
-errout:
-#if defined(I2S_HAVE_RX) && (0 < I2S_HAVE_RX)
-	if (priv->rx.dog) {
-		wd_delete(priv->rx.dog);
-		priv->rx.dog = NULL;
-	}
-#endif
-#if defined(I2S_HAVE_TX) && (0 < I2S_HAVE_TX)
-	if (priv->tx.dog) {
-		wd_delete(priv->tx.dog);
-		priv->tx.dog = NULL;
-	}
-#endif
-	return -ENOMEM;
+	UNUSED(priv);
+	return OK;
 }
 
 /****************************************************************************
@@ -1995,13 +1967,13 @@ static void amebasmart_i2s_suspend(uint16_t port)
 
 	i2s_disable(priv->i2s_object, 1);
 #if defined(I2S_HAVE_RX) && (0 < I2S_HAVE_RX)
-	if (priv->rx.dog) {
-		wd_cancel(priv->rx.dog);
+	if (priv->rxenab) {
+		wd_cancel(&priv->rx.dog);
 	}
 #endif
 #if defined(I2S_HAVE_TX) && (0 < I2S_HAVE_TX)
-	if (priv->tx.dog) {
-		wd_cancel(priv->tx.dog);
+	if (priv->txenab) {
+		wd_cancel(&priv->tx.dog);
 	}
 #endif
 
@@ -2036,7 +2008,7 @@ static void amebasmart_i2s_resume(uint16_t port)
 #endif
 
 	ret = amebasmart_i2s_isr_initialize(priv);
-	DEBUGASSERT(ret == OK)
+	DEBUGASSERT(ret == OK);
 }
 
 static uint32_t rtk_i2s_suspend(uint32_t expected_idle_time, void *param)
