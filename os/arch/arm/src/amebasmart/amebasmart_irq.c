@@ -208,3 +208,49 @@ uintptr_t up_get_intstackbase(int cpu)
   return g_irqstack_top[cpu] - INTSTACK_SIZE;
 }
 #endif
+
+#ifdef CONFIG_PM
+/****************************************************************************
+ * Name: up_irq_is_pending, up_set_pending_irq, up_clear_pending_irq
+ *
+ * Description:
+ *   GIC pending-IRQ helpers used only by the rtl8730e board os_dep layer
+ *   (component/os_dep/osdep_service_misc.c).  They are board specific, so
+ *   they live in the chip directory instead of the shared armv7-a GIC
+ *   driver, which is also built for imx6 and qemu.
+ *
+ ****************************************************************************/
+
+int up_irq_is_pending(int irq)
+{
+  int int_grp, int_off;
+  uint32_t enabler;
+
+  int_grp = irq / 32;
+  int_off = irq % 32;
+
+  enabler = getreg32(GIC_ICDISPR(int_grp << 5));
+
+  return (enabler & (1 << int_off)) != 0;
+}
+
+void up_set_pending_irq(int irq)
+{
+  int int_grp, int_off;
+
+  int_grp = irq / 32;
+  int_off = irq % 32;
+
+  putreg32((1 << int_off), GIC_ICDISPR(int_grp << 5));
+}
+
+void up_clear_pending_irq(int irq)
+{
+  int int_grp, int_off;
+
+  int_grp = irq / 32;
+  int_off = irq % 32;
+
+  putreg32((1 << int_off), GIC_ICDICPR(int_grp << 5));
+}
+#endif /* CONFIG_PM */

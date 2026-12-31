@@ -123,6 +123,9 @@ int kthread_create_with_stack(FAR const char *name, int priority,
 int kthread_create(FAR const char *name, int priority, int stack_size,
                    main_t entry, FAR char *const argv[]);
 
+int kernel_thread(FAR const char *name, int priority, int stack_size,
+                  main_t entry, FAR char *const argv[]);
+
 /****************************************************************************
  * Name: kthread_delete
  *

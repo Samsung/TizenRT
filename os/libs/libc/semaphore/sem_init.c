@@ -108,6 +108,15 @@ int nxsem_init(FAR sem_t *sem, int pshared, int32_t value)
 	INITIALIZE_SEMHOLDER(&sem->holder);
 #  endif
 #endif
+
+#if defined(__KERNEL__) && defined(CONFIG_APP_BINARY_SEPARATION)
+	/* Add the semaphore to the kernel-side registry so that the binary
+	 * manager can recover waits/holds when a user binary dies.
+	 */
+
+	sem_register(sem);
+#endif
+
 	return OK;
 }
 

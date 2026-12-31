@@ -25,6 +25,7 @@
 #include <errno.h>
 #include <string.h>
 #include <fcntl.h>
+#include <mqueue.h>
 #include <tinyara/queue.h>
 #include <sys/types.h>
 

@@ -20,6 +20,7 @@
 
 #include <stdint.h>
 #include <sys/ioctl.h>
+#include <tinyara/fs/ioctl.h>
 #include <tinyara/security_hal.h>
 
 /*  result */

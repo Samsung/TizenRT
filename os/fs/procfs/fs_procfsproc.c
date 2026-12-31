@@ -78,6 +78,10 @@
 #include <tinyara/queue.h>
 #include <tinyara/lib/lib.h>
 
+#ifdef CONFIG_APP_BINARY_SEPARATION
+#include <tinyara/binfmt/binfmt.h>
+#endif
+
 #include "fs_heap.h"
 
 #if !defined(CONFIG_SCHED_CPULOAD_NONE) || defined(CONFIG_SCHED_CRITMONITOR)
@@ -496,6 +500,9 @@ static ssize_t proc_entry_stat(FAR struct proc_file_s *procfile,
                          size_t buflen, off_t offset)
 {
 	FAR const char *name;
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	FAR const char *heapname;
+#endif
 	size_t remaining;
 	size_t linesize;
 	size_t copysize;
@@ -562,16 +569,42 @@ static ssize_t proc_entry_stat(FAR struct proc_file_s *procfile,
 
 	name = get_task_name(tcb);
 
+#ifdef CONFIG_APP_BINARY_SEPARATION
+	/* The ps/heapinfo parsers (apps/system/utils) expect a heap (binary)
+	 * name field between the wait info and the task name
+	 * (PROC_STAT_HEAP_NAME in apps/system/utils/utils_proc.h).  Tasks
+	 * created from a loadable binary carry their binary info in the task
+	 * group (tg_bininfo, set by exec_module()); everything else runs on
+	 * the kernel heap. */
+
+	heapname = "Kernel";
+	if (tcb->group != NULL && tcb->group->tg_bininfo != NULL) {
+		heapname = tcb->group->tg_bininfo->bin_name;
+	}
+#endif
+
 	switch (tcb->task_state) {
 	case TSTATE_WAIT_SIG:
+#ifdef CONFIG_APP_BINARY_SEPARATION
+		linesize = procfs_snprintf(procfile->line, STATUS_LINELEN,
+		                           " " SIGSET_FMT " %s %s",
+		                           SIGSET_ELEM(&tcb->sigwaitmask),
+		                           heapname, name);
+#else
 		linesize = procfs_snprintf(procfile->line, STATUS_LINELEN,
 		                           " " SIGSET_FMT " %s",
 		                           SIGSET_ELEM(&tcb->sigwaitmask), name);
+#endif
 		break;
 
 	default:
+#ifdef CONFIG_APP_BINARY_SEPARATION
+		linesize = procfs_snprintf(procfile->line, STATUS_LINELEN,
+		                           " - %s %s", heapname, name);
+#else
 		linesize = procfs_snprintf(procfile->line, STATUS_LINELEN,
 		                           " - %s", name);
+#endif
 		break;
 	}
 

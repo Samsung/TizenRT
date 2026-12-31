@@ -823,6 +823,11 @@ static void reset_board(void)
 void _assert(FAR const char *filename, int linenum,
              FAR const char *msg, FAR void *regs)
 {
+	/* Early-boot diagnostic: buffered dbg() output is invisible before the
+	 * logtask runs; print assertion info directly to the UART instead. */
+	lowsyslog("<AS>%s:%d %s\n", filename ? filename : "?", linenum,
+		  msg ? msg : "?");
+
 	const bool os_ready = OSINIT_OS_READY();
 	FAR struct tcb_s *rtcb = running_task();
 	struct panic_notifier_s notifier_data;

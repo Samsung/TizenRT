@@ -52,7 +52,7 @@
 
 #include <tinyara/config.h>
 #include <tinyara/lcd/lcd_dev.h>
-#include <tinyara/rtc.h>
+#include <tinyara/timers/rtc.h>
 #include <sys/types.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -426,8 +426,8 @@ static void test_fps(void)
 		return;
 	}
 
-	struct rtc_time start_time = RTC_TIME_INITIALIZER(1970, 1, 1, 0, 0, 0);
-	struct rtc_time end_time;
+	struct tm start_time = {0};
+	struct tm end_time = {0};
 
 	bool is_red = true;
 	//Start Test
@@ -458,8 +458,8 @@ static void test_fps(void)
 	
 	time_t start;
 	time_t end;
-	start = mktime((FAR struct tm *)&start_time);
-	end = mktime((FAR struct tm *)&end_time);
+	start = mktime(&start_time);
+	end = mktime(&end_time);
 
 	int time_elapsed = difftime(end, start);
 	if (time_elapsed != 0) {

@@ -70,7 +70,7 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#define MAX_BUFFER  (4096)
+#define MAX_BUFFER  (16384)
 
 /* NAME_MAX is typically defined in limits.h */
 
